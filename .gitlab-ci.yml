@@ -1,0 +1,25 @@
+stages:
+  - test
+
+software:
+  stage: test
+  image: python:3.14-slim
+  script:
+    - python -m pip install -e .
+    - python -m unittest tests.test_bytecode tests.test_compiler tests.test_vm tests.test_cli tests.test_transport -v
+    - python tools/generate_fixtures.py
+  artifacts:
+    paths:
+      - build/fixtures/
+
+rtl:
+  stage: test
+  image: python:3.14-slim
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends verilator iverilog make g++
+    - python -m pip install -e .
+  script:
+    - verilator --version
+    - command -v iverilog
+    - python -m unittest tests.test_rtl tests.test_system tests.test_uart tests.test_atlys_build -v

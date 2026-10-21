@@ -4,6 +4,8 @@ Build a small processor that executes a restricted Python program from instructi
 
 This follows the hardware interpreter direction in [the research](RESEARCH.md). Success means correct execution and loading a second program without rebuilding the FPGA bitstream. Performance optimization comes after this works.
 
+Implementation status: the compiler, software VM, RTL core, framed loader, host runner, and Atlys wrapper are implemented. Software and RTL simulation demonstrate `55` and `15`; physical synthesis, timing closure, programming, and board execution remain to be verified. See [README.md](README.md) for runnable commands.
+
 ## First Python example
 
 Use [examples/sum_to_ten.py](examples/sum_to_ten.py):
@@ -23,7 +25,7 @@ Expected output:
 55
 ```
 
-Run it today with `python3 examples/sum_to_ten.py`. This currently runs on the host Python interpreter; the compiler, VM, and FPGA implementation below still need to be built.
+Run it with `python3 examples/sum_to_ten.py` using host Python, or follow the README to compile it and run the software or RTL VM. The hardware implementation is available for simulation; physical board execution is not yet verified.
 
 On the FPGA, the processor will execute every loop iteration and addition. The host will compile and upload the program, then display the integer produced by the hardware. Changing the loop bound from `11` to `6` must produce `15` using the same bitstream.
 
@@ -122,7 +124,7 @@ Document setup, supported tool versions, simulation commands, board programming,
 
 Acceptance: a fresh checkout can reproduce the software and simulated results from the instructions. A user with the selected board can follow the hardware instructions and obtain `55`. Present timing as a measurement of this implementation; a speedup claim requires a separate fair benchmark.
 
-## Intended repository layout
+## Repository layout
 
 ```text
 examples/sum_to_ten.py         First program, already runnable in host Python
@@ -134,7 +136,7 @@ tests/                       Shared program fixtures and behavioral checks
 docs/                        Instruction format and serial protocol
 ```
 
-Only the research, this plan, and the example exist at planning time. Implement milestone 1 next, then use its program images and expected results to drive milestone 2. Defer GPIO, more Python syntax, and optimization until the two program variants execute correctly on the same hardware configuration.
+The next hardware step is to verify the physical board revision and ISE setup, then program the heartbeat, UART echo, and VM designs in order. Defer GPIO, more Python syntax, and optimization until the two program variants execute correctly on the same physical hardware configuration.
 
 ## GitLab implementation backlog
 

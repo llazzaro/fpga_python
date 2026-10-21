@@ -1,0 +1,327 @@
+// Stop-and-wait framed byte transport. UART physical layer is external.
+module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
+    input wire clk, reset,
+    input wire [7:0] rx_data,
+    input wire rx_valid, rx_error,
+    output reg [7:0] tx_data,
+    output reg tx_valid,
+    input wire tx_ready,
+    output reg vm_reset, vm_start,
+    output wire load_we,
+    output wire [7:0] load_addr,
+    output wire [31:0] load_opcode, load_operand,
+    output reg [8:0] program_length,
+    output reg [31:0] instruction_budget,
+    input wire vm_busy, vm_done,
+    input wire [3:0] vm_status,
+    input wire [31:0] instruction_count, cycle_count,
+    input wire out_valid,
+    input wire signed [31:0] out_data,
+    output wire out_ready,
+    output reg image_valid
+);
+    localparam IDLE=4'd0, UPLOAD=4'd1, CRC_BUILD=4'd2,
+               TX_OPEN=4'd3, TX_BODY=4'd4, TX_ESCAPE=4'd5, TX_CLOSE=4'd6;
+    reg [3:0] state;
+    reg [7:0] frame [0:2069];
+    reg [11:0] rx_count, frame_count;
+    reg [15:0] payload_length;
+    reg [31:0] rx_crc, frame_crc, gap_count;
+    reg rx_active, escaped, frame_pending, consume_frame;
+    reg [7:0] rx_fault, frame_fault;
+    reg upload_seen;
+    reg rx_busy_upload, frame_busy_upload;
+    wire [7:0] decoded = escaped ? (rx_data ^ 8'h20) : rx_data;
+
+    reg [7:0] packet [0:63];
+    reg [5:0] packet_length, packet_total, tx_index, crc_index;
+    reg [31:0] tx_crc;
+    reg [8:0] upload_index, upload_count;
+    reg [15:0] command_seq, run_seq;
+    reg run_active;
+    reg [7:0] last_status;
+    reg [31:0] last_instructions, last_cycles;
+    wire [15:0] incoming_seq = frame_count >= 12'd4 ? {frame[3],frame[2]} : 16'd0;
+    wire [7:0] incoming_command = frame_count >= 12'd2 ? frame[1] : 8'd0;
+    wire [15:0] incoming_length = {frame[5],frame[4]};
+
+    // Blocking assignments are required for local combinational function work.
+    /* verilator lint_off BLKSEQ */
+    function [31:0] crc_byte;
+        input [31:0] crc;
+        input [7:0] data;
+        reg [31:0] work;
+        integer bit_number;
+        begin
+            work = crc ^ {24'd0,data};
+            for (bit_number=0; bit_number<8; bit_number=bit_number+1)
+                work = work[0] ? (work >> 1) ^ 32'hedb88320 : work >> 1;
+            crc_byte = work;
+        end
+    endfunction
+    /* verilator lint_on BLKSEQ */
+
+    function [31:0] frame_word;
+        input [11:0] offset;
+        begin
+            frame_word = {frame[offset+12'd3],frame[offset+12'd2],
+                          frame[offset+12'd1],frame[offset]};
+        end
+    endfunction
+
+    assign load_we = state == UPLOAD;
+    assign load_addr = upload_index[7:0];
+    wire [11:0] load_offset = 12'd18 + {upload_index,3'b000};
+    // Explicit RAM references keep Verilog-2001 simulator sensitivity correct;
+    // a continuous function call can hide changes to globals inside the function.
+    assign load_opcode = {frame[load_offset+12'd3],frame[load_offset+12'd2],
+                          frame[load_offset+12'd1],frame[load_offset]};
+    assign load_operand = {frame[load_offset+12'd7],frame[load_offset+12'd6],
+                           frame[load_offset+12'd5],frame[load_offset+12'd4]};
+    assign out_ready = state == IDLE && !frame_pending && run_active && out_valid;
+
+    // One complete receive frame can queue while a reply/event is transmitting.
+    // A compliant host waits for REPLY before sending its next command.
+    always @(posedge clk) begin
+        if (reset) begin
+            rx_count <= 0; frame_count <= 0; payload_length <= 0;
+            rx_crc <= 32'hffffffff; frame_crc <= 0; gap_count <= 0;
+            rx_active <= 0; escaped <= 0; frame_pending <= 0;
+            rx_fault <= 0; frame_fault <= 0; upload_seen <= 0;
+            rx_busy_upload <= 0; frame_busy_upload <= 0;
+        end else begin
+            upload_seen <= 0;
+            if (consume_frame) frame_pending <= 0;
+            if (rx_active && (rx_count != 0 || escaped || rx_fault != 0) && !frame_pending) begin
+                if (gap_count >= FRAME_TIMEOUT_CYCLES-1) begin
+                    frame_pending <= 1; frame_count <= rx_count;
+                    frame_fault <= 8'd9; frame_crc <= rx_crc ^ 32'hffffffff;
+                    frame_busy_upload <= rx_busy_upload;
+                    rx_active <= 0; rx_count <= 0; escaped <= 0;
+                    gap_count <= 0;
+                end else gap_count <= gap_count + 32'd1;
+            end
+            if (rx_error && rx_active && !frame_pending) rx_fault <= 8'd1;
+            if (rx_valid) begin
+                gap_count <= 0;
+                if (rx_data == 8'h7e) begin
+                    if (rx_active && !frame_pending && (rx_count != 0 || rx_fault != 0)) begin
+                        frame_pending <= 1;
+                        frame_count <= rx_count;
+                        frame_fault <= escaped ? 8'd1 : rx_fault;
+                        frame_crc <= rx_crc ^ 32'hffffffff;
+                        frame_busy_upload <= rx_busy_upload;
+                    end
+                    rx_active <= 1; rx_count <= 0; escaped <= 0;
+                    rx_crc <= 32'hffffffff; rx_fault <= 0; payload_length <= 0;
+                    rx_busy_upload <= 0;
+                end else if (rx_active && !frame_pending) begin
+                    if (rx_data == 8'h7d && !escaped) escaped <= 1;
+                    else begin
+                        if (escaped && rx_data != 8'h5d && rx_data != 8'h5e)
+                            rx_fault <= 8'd1;
+                        escaped <= 0;
+                        if (rx_count < 12'd2070) begin
+                            frame[rx_count] <= decoded;
+                            if (rx_count < 12'd6 || {4'd0,rx_count} < 16'd6 + payload_length)
+                                rx_crc <= crc_byte(rx_crc,decoded);
+                            if (rx_count == 12'd1 && decoded == 8'd2) begin
+                                rx_busy_upload <= vm_busy || run_active;
+                                if (!vm_busy && !run_active) upload_seen <= 1;
+                            end
+                            if (rx_count == 12'd4) payload_length[7:0] <= decoded;
+                            if (rx_count == 12'd5) payload_length[15:8] <= decoded;
+                            rx_count <= rx_count + 12'd1;
+                        end else rx_fault <= 8'd4;
+                    end
+                end
+            end
+        end
+    end
+
+    task begin_packet;
+        input [7:0] kind;
+        input [15:0] sequence_number;
+        input [5:0] payload_size;
+        begin
+            packet[0] <= 8'd1; packet[1] <= kind;
+            packet[2] <= sequence_number[7:0]; packet[3] <= sequence_number[15:8];
+            packet[4] <= {2'd0,payload_size}; packet[5] <= 0;
+            packet_length <= payload_size + 6'd6;
+            crc_index <= 0; tx_crc <= 32'hffffffff; state <= CRC_BUILD;
+        end
+    endtask
+
+    task reply;
+        input [7:0] command;
+        input [15:0] sequence_number;
+        input [7:0] transport_status;
+        begin
+            begin_packet(8'h81,sequence_number,6'd2);
+            packet[6] <= command; packet[7] <= transport_status;
+        end
+    endtask
+
+    task packet_word;
+        input [5:0] offset;
+        input [31:0] value;
+        begin
+            packet[offset] <= value[7:0]; packet[offset+6'd1] <= value[15:8];
+            packet[offset+6'd2] <= value[23:16]; packet[offset+6'd3] <= value[31:24];
+        end
+    endtask
+
+    always @* begin
+        tx_valid = 1'b0; tx_data = 8'd0;
+        case (state)
+            TX_OPEN, TX_CLOSE: begin tx_valid = 1; tx_data = 8'h7e; end
+            TX_BODY: begin
+                tx_valid = 1;
+                tx_data = (packet[tx_index] == 8'h7e || packet[tx_index] == 8'h7d)
+                        ? 8'h7d : packet[tx_index];
+            end
+            TX_ESCAPE: begin tx_valid = 1; tx_data = packet[tx_index] ^ 8'h20; end
+            default: begin end
+        endcase
+    end
+
+    always @(posedge clk) begin
+        if (reset) begin
+            state <= IDLE; vm_reset <= 0; vm_start <= 0; consume_frame <= 0;
+            program_length <= 0; instruction_budget <= 0; image_valid <= 0;
+            packet_length <= 0; packet_total <= 0; tx_index <= 0; crc_index <= 0;
+            tx_crc <= 0; upload_index <= 0; upload_count <= 0;
+            command_seq <= 0; run_seq <= 0; run_active <= 0;
+            last_status <= 8'hff; last_instructions <= 0; last_cycles <= 0;
+        end else begin
+            vm_reset <= 0; vm_start <= 0; consume_frame <= 0;
+            // The accepted start pulse reaches the core on this edge; ignore
+            // a sticky done flag from the preceding run until it is cleared.
+            if (run_active && vm_done && !vm_start) begin
+                last_status <= {4'd0,vm_status};
+                last_instructions <= instruction_count; last_cycles <= cycle_count;
+            end
+            case (state)
+                IDLE: begin
+                    if (frame_pending && !consume_frame) begin
+                        consume_frame <= 1;
+                        command_seq <= incoming_seq;
+                        if (frame_fault != 0)
+                            reply(incoming_command,incoming_seq,frame_fault);
+                        else if (frame_count < 12'd10)
+                            reply(incoming_command,incoming_seq,8'd1);
+                        else if (incoming_length > 16'd2060 || {4'd0,frame_count} != 16'd10 + incoming_length)
+                            reply(incoming_command,incoming_seq,8'd4);
+                        else if (frame_crc != frame_word(12'd6 + incoming_length[11:0]))
+                            reply(incoming_command,incoming_seq,8'd5);
+                        else if (frame[0] != 8'd1)
+                            reply(incoming_command,incoming_seq,8'd2);
+                        else case (incoming_command)
+                            8'd1: begin
+                                if (incoming_length != 0) reply(8'd1,incoming_seq,8'd4);
+                                else begin
+                                    vm_reset <= 1; image_valid <= 0; program_length <= 0;
+                                    run_active <= 0; last_status <= 8'hff;
+                                    last_instructions <= 0; last_cycles <= 0;
+                                    reply(8'd1,incoming_seq,8'd0);
+                                end
+                            end
+                            8'd2: begin
+                                if (frame_busy_upload || vm_busy || run_active) reply(8'd2,incoming_seq,8'd6);
+                                else if (incoming_length < 16'd20 || frame_word(12'd6) != 32'h4d565046 ||
+                                         frame_word(12'd10) != 32'd1 || frame_word(12'd14) < 32'd1 ||
+                                         frame_word(12'd14) > 32'd256 ||
+                                         {16'd0,incoming_length} != 32'd12 + (frame_word(12'd14) << 3))
+                                    reply(8'd2,incoming_seq,8'd8);
+                                else begin
+                                    consume_frame <= 0;
+                                    upload_count <= {frame[15][0],frame[14]};
+                                    upload_index <= 0; state <= UPLOAD;
+                                end
+                            end
+                            8'd3: begin
+                                if (incoming_length != 16'd4) reply(8'd3,incoming_seq,8'd4);
+                                else if (vm_busy || run_active) reply(8'd3,incoming_seq,8'd6);
+                                else if (!image_valid) reply(8'd3,incoming_seq,8'd7);
+                                else begin
+                                    instruction_budget <= frame_word(12'd6); vm_start <= 1;
+                                    run_active <= 1; run_seq <= incoming_seq;
+                                    last_status <= 8'hff; last_instructions <= 0; last_cycles <= 0;
+                                    reply(8'd3,incoming_seq,8'd0);
+                                end
+                            end
+                            8'd4: begin
+                                if (incoming_length != 0) reply(8'd4,incoming_seq,8'd4);
+                                else begin
+                                    reply(8'd4,incoming_seq,8'd0);
+                                    begin_packet(8'h81,incoming_seq,6'd26);
+                                    packet[8] <= vm_busy ? 8'd2 : (last_status != 8'hff ? 8'd3 : (image_valid ? 8'd1 : 8'd0));
+                                    packet[9] <= {7'd0,image_valid}; packet[10] <= last_status; packet[11] <= 0;
+                                    packet_word(6'd12,{23'd0,program_length});
+                                    packet_word(6'd16,last_instructions); packet_word(6'd20,32'd0);
+                                    packet_word(6'd24,last_cycles); packet_word(6'd28,32'd0);
+                                end
+                            end
+                            default: reply(incoming_command,incoming_seq,8'd3);
+                        endcase
+                    end else if (run_active && out_valid) begin
+                        begin_packet(8'h82,run_seq,6'd4);
+                        packet_word(6'd6,out_data);
+                    end else if (run_active && vm_done) begin
+                        begin_packet(8'h83,run_seq,6'd17);
+                        packet[6] <= {4'd0,vm_status};
+                        packet_word(6'd7,instruction_count); packet_word(6'd11,32'd0);
+                        packet_word(6'd15,cycle_count); packet_word(6'd19,32'd0);
+                    end
+                end
+                UPLOAD: begin
+                    if (upload_index + 9'd1 == upload_count) begin
+                        image_valid <= 1; program_length <= upload_count;
+                        consume_frame <= 1; last_status <= 8'hff;
+                        last_instructions <= 0; last_cycles <= 0;
+                        reply(8'd2,command_seq,8'd0);
+                    end else upload_index <= upload_index + 9'd1;
+                end
+                CRC_BUILD: begin
+                    if (crc_index < packet_length) begin
+                        tx_crc <= crc_byte(tx_crc,packet[crc_index]);
+                        crc_index <= crc_index + 6'd1;
+                    end else begin
+                        packet_word(packet_length,tx_crc ^ 32'hffffffff);
+                        packet_total <= packet_length + 6'd4;
+                        tx_index <= 0; state <= TX_OPEN;
+                    end
+                end
+                TX_OPEN: if (tx_ready) state <= TX_BODY;
+                TX_BODY: if (tx_ready) begin
+                    if (packet[tx_index] == 8'h7e || packet[tx_index] == 8'h7d) state <= TX_ESCAPE;
+                    else if (tx_index + 6'd1 == packet_total) state <= TX_CLOSE;
+                    else tx_index <= tx_index + 6'd1;
+                end
+                TX_ESCAPE: if (tx_ready) begin
+                    if (tx_index + 6'd1 == packet_total) state <= TX_CLOSE;
+                    else begin tx_index <= tx_index + 6'd1; state <= TX_BODY; end
+                end
+                TX_CLOSE: if (tx_ready) begin
+                    state <= IDLE;
+                    if (packet[1] == 8'h83) run_active <= 0;
+                end
+                default: state <= IDLE;
+            endcase
+            // Recognition invalidates stale code even for a partial/bad-CRC upload.
+            if (upload_seen) begin image_valid <= 0; program_length <= 0; end
+            // Abort execution as soon as a complete RESET is validated, even
+            // when the UART is holding an already offered byte under backpressure.
+            // Finish that in-flight frame before emitting the RESET reply.
+            if (state != IDLE && frame_pending && !consume_frame && frame_fault == 0 &&
+                frame_count == 12'd10 && incoming_length == 0 && frame[0] == 8'd1 &&
+                incoming_command == 8'd1 && frame_crc == frame_word(12'd6)) begin
+                vm_reset <= 1; image_valid <= 0; program_length <= 0;
+                run_active <= 0; last_status <= 8'hff;
+                last_instructions <= 0; last_cycles <= 0;
+                if (state == CRC_BUILD && (packet[1] == 8'h82 || packet[1] == 8'h83))
+                    state <= IDLE;
+            end
+        end
+    end
+endmodule

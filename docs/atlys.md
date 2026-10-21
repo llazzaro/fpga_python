@@ -1,0 +1,128 @@
+# Atlys bring-up
+
+The repository provides independent heartbeat and UART echo designs and an
+integrated VM design. These are implementation scaffolds verified in digital simulation;
+neither a successful ISE build nor programming or execution on a physical board
+has been recorded. Issues #5 and #8 retain their physical acceptance checks.
+
+## Pin provenance and target
+
+Digilent's [Atlys reference manual, August 5, 2013](https://digilent.com/reference/_media/atlys:atlys:atlys_rm_v2.pdf)
+applies to Rev C. It identifies a 100 MHz clock at L15 (p15), USB-UART at J17
+with A16 receiving bridge TX and B16 driving bridge RX (p16), BTNC at F5 and
+LD0..LD3 at U18/M14/N14/L14 (p19). LEDs and BTNC are active high.
+
+Electrical standards were checked against the Digilent-authored
+[Rev C.2 schematic, June 11, 2010, document 500-178](https://hwlab.fit.cvut.cz/_media/pripravky/fpga/atlys/atlys_sch.pdf),
+hosted by CTU because the legacy publisher schematic URL was unavailable.
+Sheets 2/5/9 identify button, UART and FPGA wiring; sheet 10 connects banks 0/1
+to VCC3V3. All selected ports therefore use LVCMOS33. The constraints do not use
+bank 2, whose voltage is jumper-selected. The schematic labels a `-2` FPGA while
+the newer manual specifies `-3`: inspect the physical FPGA marking and PCB
+revision before relying on the supplied `xc6slx45-3-csg324` default. For a `-2`
+device, set `ATLYS_PART=xc6slx45-2-csg324`. Match constraints to the physical
+revision; the user's actual board revision remains unconfirmed.
+
+Use BTNC as the design reset button, not the red BRST button. Its synchronized
+input must remain stable for 10 ms before reset changes. Configuration initializes
+reset asserted, and release is synchronous. The clock remains one 100 MHz domain.
+Heartbeat bit 25 has a nominal 1.342-second complete blink period.
+
+## Tools and build
+
+Install ISE 14.7 with Spartan-6 support on a supported host or a suitable legacy
+VM. Vivado does not replace this build flow. Source your installation's
+`ISE_DS/settings64.sh`, then run from the repository root:
+
+```sh
+bash boards/atlys/build.sh heartbeat
+bash boards/atlys/build.sh uart_echo
+bash boards/atlys/build.sh vm
+```
+
+The script checks tool availability, invokes XST, NGDBuild, MAP, PAR, TRCE and
+BitGen, and writes artifacts to `build/atlys/<design>/`. Check `synthesis.log`,
+`routed.par`, and `timing.twr`, resolve all errors and review warnings before
+programming. A generated bitstream alone does not establish timing closure.
+The 10 ns clock period is constrained; asynchronous button/UART inputs enter
+two-flop synchronizers and do not have synchronous external timing relationships.
+The script requests a JTAG startup clock and leaves unused pins unpulled.
+
+Use the Adept USB programming connector for volatile FPGA programming with
+Digilent Adept, or iMPACT with its Digilent cable plugin. Enumerate the JTAG chain,
+verify the device identity, select the generated `.bit` file, and program the
+FPGA. The [manual's configuration section](https://digilent.com/reference/_media/atlys:atlys:atlys_rm_v2.pdf)
+describes these programming paths. Leave persistent flash programming for later.
+
+For heartbeat, LD0 must blink and LD1 must light after reset release. Holding
+BTNC for more than 10 ms clears the counter and turns LD1 off. For echo, the
+same LEDs apply; LD2 indicates queued output and LD3 is a sticky framing/queue
+overflow fault, cleared by BTNC reset. This is a byte echo, with an eight-byte
+queue, not a terminal with local line editing.
+
+The `vm` design connects UART RX/TX to the framed loader and processor. LD0 means
+a valid image is loaded and the VM is idle, LD1 means executing, LD2 means the
+last run completed, and LD3 means the completed run faulted. A fault lights both
+LD2 and LD3. These represent VM state, not transport parser errors. BTNC resets
+both the parser and VM and removes the runnable image. UART divisors default to
+868 oscillator clocks per bit (115207 baud); the modules support a configurable
+clock frequency with a rounded integer divisor of at least four clocks per bit.
+The wrapper derives a 100 ms parser timeout from its CLOCK_HZ parameter. Build
+the board at the physical 100 MHz oscillator rate unless using dedicated clocking
+resources and updating timing constraints and UART configuration together.
+
+## UART check
+
+Connect a second USB cable to J17 marked UART; identify its serial device using
+`ls /dev/serial/by-id/`. Disable terminal local echo and software/hardware flow
+control. Use 115200 8N1. For an exact binary test, install pyserial and substitute
+the discovered path:
+
+```python
+import serial
+
+with serial.Serial('/dev/ttyACM0', 115200, timeout=2,
+                   xonxoff=False, rtscts=False, dsrdtr=False) as port:
+    port.reset_input_buffer()
+    expected = bytes(range(256))
+    port.write(expected)
+    port.flush()
+    actual = bytearray()
+    while len(actual) < len(expected):
+        chunk = port.read(len(expected) - len(actual))
+        if not chunk:
+            break
+        actual.extend(chunk)
+    assert actual == expected, (len(actual), actual)
+```
+
+This checks control characters and all byte values. The echo queue is bounded;
+slower host baud or sustained clock mismatch can overflow eventually. Sticky
+fault indication makes loss visible. The final loader needs request framing,
+integrity checks and VM output backpressure, specified in
+[serial_protocol.md](serial_protocol.md).
+
+## Verification record and remaining physical checks
+
+On the workspace Linux x86_64 host, ISE/XST, iMPACT and Adept's `djtgcfg` were
+not on PATH, and no `/dev/ttyUSB*`, `/dev/ttyACM*` or `/dev/serial/by-id` device
+was visible during the initial read-only check. No hardware programming was
+attempted. Icarus Verilog 12 was subsequently installed for simulation.
+
+Run `python3 tests/test_uart.py` to check every RX/TX byte at 16 clocks/bit and
+the production 868 clocks/bit, back-to-back RX frames, false starts, framing
+errors, break recovery, reset, and queued board echo. Run
+`PYTHONPATH=src python3 tests/test_atlys_build.py` for full-top Verilog-2001
+elaboration, missing-tool diagnostics, and a UART-pin simulation of uploading
+and executing the two compiled loop examples, producing `55` and then `15`
+without reconfiguration. The latter shortens the simulated clock/baud ratio and
+reset debounce interval. These are digital tests;
+they do not establish pad voltage, metastability MTBF, baud tolerance, ISE
+compatibility or physical communication.
+
+Record physical PCB revision and FPGA marking, host OS, ISE version, driver and
+programmer versions, synthesis utilization, timing report, LED observations,
+binary echo transcript, and reset/reconnect behavior when the board is available.
+Then integrate the loader/core and capture both program outputs without changing
+the FPGA configuration. Do not close issues requiring those measurements until
+the evidence exists.

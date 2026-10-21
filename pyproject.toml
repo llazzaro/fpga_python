@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fpga-python"
+version = "0.1.0"
+description = "A restricted Python bytecode processor for Digilent Atlys"
+requires-python = ">=3.14"
+
+[project.optional-dependencies]
+serial = ["pyserial>=3.5,<4"]
+
+[project.scripts]
+fpga-python = "fpga_python.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

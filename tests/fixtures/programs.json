@@ -1,0 +1,11 @@
+[
+  {"name": "sum_to_ten", "source": "total = 0\ni = 1\nwhile i < 11:\n    total = total + i\n    i = i + 1\nprint(total)\n", "outputs": [55], "status": "HALTED", "budget": 100000},
+  {"name": "sum_to_five", "source": "total = 0\ni = 1\nwhile i < 6:\n    total = total + i\n    i = i + 1\nprint(total)\n", "outputs": [15], "status": "HALTED", "budget": 100000},
+  {"name": "empty_loop", "source": "i = 2\nwhile i < 1:\n    i = i + 1\nprint(i)\n", "outputs": [2], "status": "HALTED", "budget": 100000},
+  {"name": "signed_comparison", "source": "a = -10\nprint(a < 2)\nprint(2 < a)\nprint(a + 5)\n", "outputs": [1, 0, -5], "status": "HALTED", "budget": 100000},
+  {"name": "signed_boundaries", "source": "print(-2147483648)\nprint(2147483647)\nprint(-2147483648 < 2147483647)\n", "outputs": [-2147483648, 2147483647, 1], "status": "HALTED", "budget": 100000},
+  {"name": "overflow", "source": "print(7)\na = 2147483647\nprint(a + 1)\n", "outputs": [7], "status": "OVERFLOW", "budget": 100000},
+  {"name": "underflow", "source": "a = -2147483648\nprint(a + -1)\n", "outputs": [], "status": "OVERFLOW", "budget": 100000},
+  {"name": "infinite_loop", "source": "i = 0\nwhile i < 1:\n    i = i + 0\n", "outputs": [], "status": "TIMEOUT", "budget": 100},
+  {"name": "nested_loops", "source": "i = 0\ntotal = 0\nwhile i < 3:\n    j = 0\n    while j < 2:\n        total = total + 1\n        j = j + 1\n    i = i + 1\nprint(total)\n", "outputs": [6], "status": "HALTED", "budget": 100000}
+]
