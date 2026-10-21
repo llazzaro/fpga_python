@@ -1,0 +1,10 @@
+# Rev C manual (Aug 5 2013), pp15/19; Digilent C.2 schematic, sheets 2/9/10.
+# See docs/atlys.md for provenance and physical revision caveat.
+NET "clk" LOC = "L15" | IOSTANDARD = LVCMOS33;
+NET "clk" TNM_NET = "clock_100mhz";
+TIMESPEC "TS_clock_100mhz" = PERIOD "clock_100mhz" 10 ns HIGH 50%;
+NET "button" LOC = "F5" | IOSTANDARD = LVCMOS33;
+NET "led<0>" LOC = "U18" | IOSTANDARD = LVCMOS33 | DRIVE = 4 | SLEW = SLOW;
+NET "led<1>" LOC = "M14" | IOSTANDARD = LVCMOS33 | DRIVE = 4 | SLEW = SLOW;
+NET "led<2>" LOC = "N14" | IOSTANDARD = LVCMOS33 | DRIVE = 4 | SLEW = SLOW;
+NET "led<3>" LOC = "L14" | IOSTANDARD = LVCMOS33 | DRIVE = 4 | SLEW = SLOW;

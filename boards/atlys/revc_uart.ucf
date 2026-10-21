@@ -1,0 +1,3 @@
+# FPGA input from bridge TXD; FPGA output to bridge RXD (manual p16).
+NET "uart_rx_pin" LOC = "A16" | IOSTANDARD = LVCMOS33;
+NET "uart_tx_pin" LOC = "B16" | IOSTANDARD = LVCMOS33 | DRIVE = 4 | SLEW = SLOW;

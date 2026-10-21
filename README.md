@@ -1,0 +1,59 @@
+# Python on the Atlys FPGA
+
+A small Python compiler and bytecode processor targeting the Digilent Atlys Spartan-6 board. The current implementation runs a restricted Python subset in a software VM and in RTL simulation. Physical Atlys execution still requires ISE synthesis, board setup, and hardware verification.
+
+The first program computes the sum of 1 through 10 and outputs `55`. A second program outputs `15`. Both execute loops in the VM; their results are not computed by the compiler.
+
+## Run the software demo
+
+Use Python 3.14. The tested local version is 3.14.4. From the repository root:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/fpga-python run examples/sum_to_ten.py
+.venv/bin/fpga-python run examples/sum_to_five.py
+.venv/bin/python tools/generate_fixtures.py
+.venv/bin/fpga-python disassemble build/fixtures/sum_to_ten.fpvm
+.venv/bin/fpga-python run build/fixtures/sum_to_ten.fpvm --image --json
+```
+
+Expected example outputs are `55` and `15`. The JSON software result includes status, stopping program counter, and executed instruction count. The generated fixtures include binary images, disassembly, and expected results for all shared scenarios.
+
+## Run the RTL demo
+
+Install Verilator, a C++ compiler, and Make. Icarus Verilog is also required for the UART tests. Local verification uses Verilator 5.032 and Icarus Verilog 12.0.
+
+```sh
+.venv/bin/python sim/run_vm.py build/fixtures/sum_to_ten.fpvm
+.venv/bin/python sim/run_vm.py build/fixtures/sum_to_five.fpvm
+.venv/bin/python sim/run_vm.py build/fixtures/sum_to_ten.fpvm --stall-cycles 7 --repeat 2
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+The first simulation invocation builds the Verilated processor under `build/vm/`. It loads the same binary format used by the software VM and checks completion within a bounded run. Differential tests compare outputs, fault status, instruction counts, and stopping program counters; they also exercise output backpressure and reset/rerun behavior. Missing simulator tools cause the corresponding tests to skip locally; the GitLab RTL job installs the required tools explicitly.
+
+The system tests also compile Python, frame its binary image using the host protocol, pass the bytes through the RTL loader, and decode the resulting output/completion frames. They upload the two examples into the same simulated processor and verify `55` followed by `15`. A board wrapper smoke test repeats both compiled examples through the actual UART RX/TX pins in simulation. Dedicated UART tests exercise every byte value and framing-error recovery.
+
+With no output backpressure at the core interface, the current simulation reports 141 attempted instructions and 283 core cycles for the first example, and 76 instructions and 153 cycles for the second. These are RTL simulation counts, excluding upload and UART serialization. At a hypothetical achieved 100 MHz clock they correspond to 2.83 and 1.53 microseconds; hardware clock closure and timings have not been measured. The serial loader introduces output stalls, so its cycle counts differ.
+
+## Supported source
+
+The subset provides signed 32 bit integer literals, variables, addition, less-than comparisons, assignment, `while` with a less-than condition, and `print` with one integer expression. Comparison values are represented and printed as integers 0 or 1. Arithmetic overflow stops with an explicit fault. Unsupported source is rejected with a source location.
+
+Imports, strings, floats, arbitrary precision integers, functions, containers, and other Python features are outside this MVP. See the [language and bytecode contract](docs/bytecode.md) and [RTL interface](docs/rtl.md) for exact semantics and limits.
+
+## Atlys preparation
+
+Follow the [Atlys setup guide](docs/atlys.md) to verify board revision, FPGA marking, pin constraints, ISE 14.7, LED heartbeat, and UART echo before integrating the VM. The physical board and legacy build tools have not been verified in this workspace. Keep initial programming volatile so it does not overwrite an existing flash configuration.
+
+The [serial protocol](docs/serial_protocol.md) defines program upload and execution. The host client is available with optional serial support:
+
+```sh
+.venv/bin/python -m pip install -e '.[serial]'
+.venv/bin/fpga-python hardware examples/sum_to_ten.py --port /dev/ttyUSB0 --json
+```
+
+Use the actual USB-UART device for your board. This command requires the matching VM/loader FPGA configuration, rather than the UART echo design. It resets the loader, uploads the complete program, starts execution, and displays returned values; it fails on protocol errors, VM faults, or a wall-clock timeout.
+
+The [MVP plan](MVP_PLAN.md) and [GitLab tracker](https://gitlab.com/llazzaro/fpga_python/-/issues/13) describe remaining hardware acceptance work. The [research](RESEARCH.md) explains the design direction and compatibility limits.
