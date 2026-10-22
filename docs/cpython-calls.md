@@ -42,6 +42,21 @@ Expected returned values are `42` and `5`. Export selects a function bundle
 automatically when the selected entry contains a `CALL`; the earlier single
 function `CP14` images remain accepted by the same native bitstream.
 
+After programming, run the repeatable physical regression harness:
+
+```sh
+.venv/bin/python tools/verify_cpython_calls.py --port /dev/ttyUSB0
+```
+
+It checks one unchanged bundle with 26 argument pairs, nested argument
+evaluation, four active frames, recursion/frame limits, callee overflow,
+replacement between CP14/CF14 images, invalid function extents, corrupt-upload
+invalidation and reset/re-upload recovery. It saves a successful transcript to
+`build/hardware/calls-results.json` only after all assertions pass. The harness
+compares device responses with expected values; it does not program the FPGA.
+The new call-chain design has passed simulation/build checks; physical results
+must still be collected after reconnecting Adept and programming it.
+
 ## Bounded runtime
 
 - At most four module-level Python functions, each with two positional signed
