@@ -1,0 +1,42 @@
+{
+  "date_utc": "2026-10-22",
+  "implementation_commit": "d22ecda7dab74fe94f1e8f5145d241374644bf5a",
+  "board": "Digilent Atlys",
+  "pcb_revision": null,
+  "physical_fpga_marking": "XC6SLX45 CSG324C (user-reported partial marking)",
+  "jtag_device": "XC6SLX45",
+  "jtag_id": "34008093",
+  "build_part": "xc6slx45-2-csg324",
+  "host_os": "Ubuntu 26.04.1 LTS",
+  "kernel": "7.0.0-38-generic",
+  "python": "3.14.4",
+  "ise": "14.7 P.20131013 lin64",
+  "adept_runtime": "2.30.1",
+  "adept_utilities": "2.6.1",
+  "uart_usb_id": "04e2:1410",
+  "uart_driver": "xr_serial",
+  "pyserial": "3.5",
+  "uart": "115200 8N1, no flow control",
+  "clock_hz_design": 100000000,
+  "clock_frequency_independently_measured": false,
+  "programming": "volatile JTAG via djtgcfg; no persistent flash writes",
+  "heartbeat": "programmer success plus user LED/reset confirmation",
+  "echo_patterns": [
+    "bytes(range(256))",
+    "bytes(reversed(range(256)))",
+    "bytes([0,255,125,126])*64"
+  ],
+  "vm_reconfigured_between_examples": false,
+  "bitstream_sha256": {
+    "heartbeat": "f54d431c89f010aa3cf1f960167bb03decaf621d63d65bc67e1475d3d27cd91a",
+    "uart_echo": "9410959cb4aba4c49f2d6c77603acf8788c7c2dbb0ff0bd76c11eab1b969b986",
+    "vm": "9fbd4a107b3e57e258ed174128d5a553fa6fa8085145b57b1b7f494043b5428a"
+  },
+  "limitations": [
+    "Physical PCB revision and speed grade not yet recorded; user confirms XC6SLX45 CSG324C.",
+    "UART cable movement preserved FPGA configuration with external power; port close/reopen tested after runs.",
+    "Echo-specific BTNC reset and repeated cable unplug/reconnect were not separately exercised.",
+    "Host timings include serial buffering and polling. Host upload acknowledgment latency is measured separately; raw wire-only latency is not isolated."
+  ],
+  "speed_grade": null
+}

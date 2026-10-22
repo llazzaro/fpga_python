@@ -1,0 +1,137 @@
+[
+  {
+    "check": "example",
+    "name": "sum_to_ten",
+    "repetition": 1,
+    "outputs": [
+      55
+    ],
+    "status": "HALTED",
+    "instructions": 141,
+    "cycles": 112866,
+    "reset_upload_run_host_ms": 60.563
+  },
+  {
+    "check": "example",
+    "name": "sum_to_five",
+    "repetition": 1,
+    "outputs": [
+      15
+    ],
+    "status": "HALTED",
+    "instructions": 76,
+    "cycles": 112866,
+    "reset_upload_run_host_ms": 60.391
+  },
+  {
+    "check": "example",
+    "name": "sum_to_ten",
+    "repetition": 2,
+    "outputs": [
+      55
+    ],
+    "status": "HALTED",
+    "instructions": 141,
+    "cycles": 112866,
+    "reset_upload_run_host_ms": 60.334
+  },
+  {
+    "check": "example",
+    "name": "sum_to_five",
+    "repetition": 2,
+    "outputs": [
+      15
+    ],
+    "status": "HALTED",
+    "instructions": 76,
+    "cycles": 112866,
+    "reset_upload_run_host_ms": 60.328
+  },
+  {
+    "check": "example",
+    "name": "sum_to_ten",
+    "repetition": 3,
+    "outputs": [
+      55
+    ],
+    "status": "HALTED",
+    "instructions": 141,
+    "cycles": 112866,
+    "reset_upload_run_host_ms": 60.384
+  },
+  {
+    "check": "example",
+    "name": "sum_to_five",
+    "repetition": 3,
+    "outputs": [
+      15
+    ],
+    "status": "HALTED",
+    "instructions": 76,
+    "cycles": 112866,
+    "reset_upload_run_host_ms": 60.354
+  },
+  {
+    "check": "rerun_without_upload",
+    "outputs": [
+      15
+    ],
+    "status": 0,
+    "instructions": 76,
+    "cycles": 112866
+  },
+  {
+    "check": "status_after_completion",
+    "fields": [
+      3,
+      1,
+      0,
+      0,
+      20,
+      76,
+      112866
+    ]
+  },
+  {
+    "check": "corrupt_upload_rejected",
+    "transport_status": 5,
+    "subsequent_run_status": 7
+  },
+  {
+    "check": "incomplete_upload_timeout",
+    "transport_status": 9,
+    "subsequent_run_status": 7
+  },
+  {
+    "check": "host_timeout_reset_recovery",
+    "passed": true
+  },
+  {
+    "check": "reset_aborts_running_program",
+    "passed": true
+  },
+  {
+    "check": "zero_instruction_budget",
+    "status": 7,
+    "instructions": 0,
+    "cycles": 1
+  },
+  {
+    "check": "maximum_image_last_slots",
+    "outputs": [
+      2105409920
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112866
+  },
+  {
+    "check": "serial_close_reopen_recovery",
+    "outputs": [
+      55
+    ],
+    "status": "HALTED",
+    "instructions": 141,
+    "cycles": 112866
+  }
+]

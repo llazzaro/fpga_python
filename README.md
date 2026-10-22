@@ -1,6 +1,6 @@
 # Python on the Atlys FPGA
 
-A small Python compiler and bytecode processor targeting the Digilent Atlys Spartan-6 board. The current implementation runs a restricted Python subset in a software VM and in RTL simulation. Physical Atlys execution still requires ISE synthesis, board setup, and hardware verification.
+A small Python compiler and bytecode processor targeting the Digilent Atlys Spartan-6 board. The implementation runs a restricted Python subset in a software VM, RTL simulation, and on the physical Atlys FPGA. On 22 October 2026, the board returned `55` and then `15` using the same FPGA configuration; [hardware evidence](docs/hardware/2026-10-22/README.md) includes UART transcripts, recovery checks, resource use, and timing reports.
 
 The first program computes the sum of 1 through 10 and outputs `55`. A second program outputs `15`. Both execute loops in the VM; their results are not computed by the compiler.
 
@@ -35,7 +35,7 @@ The first simulation invocation builds the Verilated processor under `build/vm/`
 
 The system tests also compile Python, frame its binary image using the host protocol, pass the bytes through the RTL loader, and decode the resulting output/completion frames. They upload the two examples into the same simulated processor and verify `55` followed by `15`. A board wrapper smoke test repeats both compiled examples through the actual UART RX/TX pins in simulation. Dedicated UART tests exercise every byte value and framing-error recovery.
 
-With no output backpressure at the core interface, the current simulation reports 141 attempted instructions and 424 core cycles for the first example, and 76 instructions and 229 cycles for the second. These are RTL simulation counts, excluding upload and UART serialization. At a hypothetical achieved 100 MHz clock they correspond to 4.24 and 2.29 microseconds; physical execution timings have not been measured. The serial loader introduces output stalls, so its cycle counts differ.
+With no output backpressure at the core interface, the current simulation reports 141 attempted instructions and 424 core cycles for the first example, and 76 instructions and 229 cycles for the second. These are RTL simulation counts, excluding upload and UART serialization. At the constrained 100 MHz design clock they correspond to 4.24 and 2.29 microseconds of unstalled core time. The physical UART runs each reported 112,866 core cycles including output backpressure while the RUN acknowledgment is serialized. Measured host reset/upload/run totals were about 60 ms with a 20 ms serial read timeout. These boundaries differ; no speedup claim is made. See the [measurement record](docs/hardware/2026-10-22/README.md).
 
 ## Supported source
 
@@ -45,13 +45,14 @@ Imports, strings, floats, arbitrary precision integers, functions, containers, a
 
 ## Atlys preparation
 
-Follow the [Atlys setup guide](docs/atlys.md) to verify board revision, FPGA marking, pin constraints, ISE 14.7, LED heartbeat, and UART echo before integrating the VM. The physical board and legacy build tools have not been verified in this workspace. Keep initial programming volatile so it does not overwrite an existing flash configuration.
+Follow the [Atlys setup guide](docs/atlys.md) to verify board revision, FPGA marking, pin constraints, ISE 14.7, LED heartbeat, and UART echo before integrating the VM. ISE builds, heartbeat, binary UART echo, and both Python programs have been verified on the physical board. The reported chip marking confirms XC6SLX45 / CSG324; speed grade and PCB revision remain unrecorded. The tested build targets `xc6slx45-2-csg324` conservatively. Keep initial programming volatile so it does not overwrite an existing flash configuration.
 
 The [serial protocol](docs/serial_protocol.md) defines program upload and execution. The host client is available with optional serial support:
 
 ```sh
 .venv/bin/python -m pip install -e '.[serial]'
 .venv/bin/fpga-python hardware examples/sum_to_ten.py --port /dev/ttyUSB0 --json
+.venv/bin/fpga-python hardware examples/sum_to_five.py --port /dev/ttyUSB0 --json
 ```
 
 Use the actual USB-UART device for your board. This command requires the matching VM/loader FPGA configuration, rather than the UART echo design. It resets the loader, uploads the complete program, starts execution, and displays returned values; it fails on protocol errors, VM faults, or a wall-clock timeout.

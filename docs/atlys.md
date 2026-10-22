@@ -2,10 +2,11 @@
 
 The repository provides independent heartbeat and UART echo designs and an
 integrated VM design. Digital simulations pass, and all three designs have
-complete ISE builds meeting the 100 MHz clock constraint. Physical programming
-and execution have not yet been recorded. The VM's initial area and timing
-issues were resolved as recorded below. Issues #5 and #8 retain their physical
-acceptance checks.
+complete ISE builds meeting the 100 MHz clock constraint. Heartbeat programming
+succeeded and the user confirmed the LED/reset check on the physical board.
+Binary UART echo and both Python examples have also passed on the physical
+board using the same VM configuration; see the [hardware record](hardware/2026-10-22/README.md). The VM's initial area and timing issues were resolved as
+recorded below. Issues #5 and #8 retain outstanding acceptance checks.
 
 ## Pin provenance and target
 
@@ -321,3 +322,41 @@ one USB cable is available, keep external board power on while moving the cable
 from Adept to J17 after programming; two simultaneous cables are convenient but
 not required. No physical programming, LED observation, binary echo, or Python
 execution has been claimed.
+
+### Physical heartbeat verified
+
+After the programming cable was reconnected, `djtgcfg init -d Atlys` again
+identified one XC6SLX45 with JTAG ID `34008093`.
+
+```text
+djtgcfg prog -d Atlys -i 0 -f build/atlys/heartbeat/atlys_heartbeat.bit
+Programming succeeded.
+```
+
+The user answered "yes, I can see it . confirm it works" to the requested
+LD0 blink, LD1 illumination, and BTNC reset/release observation. This is the
+first physical design verification, based on programmer success and the user's
+visual confirmation; blink timing was not instrumented.
+
+The UART echo bitstream was then programmed successfully with the same Adept
+command and its `uart_echo/atlys_uart_echo.bit` path. At this point it awaits
+the USB cable moving to J17 while external board power stays on. No UART bytes
+or VM program results have yet been collected from hardware.
+
+### Physical UART and Python execution verified
+
+The UART echo test passed all 768 bytes across ascending, descending and escaped
+byte patterns. The VM was then programmed successfully. With external power
+maintained, the USB cable moved back to J17. The hardware CLI returned `55`
+with HALTED / 141 instructions and `15` with HALTED / 76 instructions, using
+the same FPGA configuration. Repeated runs, rejected corrupt/incomplete uploads,
+stale-image prevention, reset/abort, host-timeout recovery, maximum-size staging,
+and serial close/reopen all passed. A fresh checkout passed 63 tests and both
+hardware commands. The user reports chip marking `XC6SLX45 CSG324C`; the speed
+grade and PCB revision remain unrecorded.
+
+The [physical evidence record](hardware/2026-10-22/README.md) includes transcripts,
+measurement boundaries, bitstream identities, timing/resource reports and the
+hardware check harness. Remaining checklist items concern board identification
+and additional echo reset/reconnect observations, not the demonstrated execution
+of the two Python examples.

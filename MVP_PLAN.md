@@ -4,7 +4,7 @@ Build a small processor that executes a restricted Python program from instructi
 
 This follows the hardware interpreter direction in [the research](RESEARCH.md). Success means correct execution and loading a second program without rebuilding the FPGA bitstream. Performance optimization comes after this works.
 
-Implementation status: the compiler, software VM, RTL core, framed loader, host runner, and Atlys wrapper are implemented. Software and RTL simulation demonstrate `55` and `15`; physical synthesis, timing closure, programming, and board execution remain to be verified. See [README.md](README.md) for runnable commands.
+Implementation status: the compiler, software VM, RTL core, framed loader, host runner, and Atlys wrapper are implemented. Software, RTL simulation, and physical Atlys execution demonstrate `55` and `15`. ISE builds meet 100 MHz timing; heartbeat, UART echo, repeated execution, and malformed-upload/reset recovery have passed on hardware. [The evidence record](docs/hardware/2026-10-22/README.md) retains measurements and reports. PCB revision and speed grade remain unrecorded. See [README.md](README.md) for runnable commands.
 
 ## First Python example
 
@@ -25,7 +25,7 @@ Expected output:
 55
 ```
 
-Run it with `python3 examples/sum_to_ten.py` using host Python, or follow the README to compile it and run the software or RTL VM. The hardware implementation is available for simulation; physical board execution is not yet verified.
+Run it with `python3 examples/sum_to_ten.py` using host Python, or follow the README to compile it and run the software or RTL VM. Both examples have also run on the physical board without changing the FPGA bitstream.
 
 On the FPGA, the processor will execute every loop iteration and addition. The host will compile and upload the program, then display the integer produced by the hardware. Changing the loop bound from `11` to `6` must produce `15` using the same bitstream.
 

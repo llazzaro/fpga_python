@@ -1,0 +1,32 @@
+[
+  {
+    "program": "sum_to_ten",
+    "image_bytes": 172,
+    "outputs": [
+      55
+    ],
+    "status": 0,
+    "instructions": 141,
+    "cycles_including_output_wait": 112866,
+    "host_reset_ms": 20.135,
+    "host_upload_ack_ms": 20.121,
+    "host_run_to_done_ms": 20.106,
+    "host_total_ms": 60.361,
+    "serial_read_timeout_ms": 20
+  },
+  {
+    "program": "sum_to_five",
+    "image_bytes": 172,
+    "outputs": [
+      15
+    ],
+    "status": 0,
+    "instructions": 76,
+    "cycles_including_output_wait": 112866,
+    "host_reset_ms": 20.097,
+    "host_upload_ack_ms": 20.093,
+    "host_run_to_done_ms": 20.117,
+    "host_total_ms": 60.307,
+    "serial_read_timeout_ms": 20
+  }
+]

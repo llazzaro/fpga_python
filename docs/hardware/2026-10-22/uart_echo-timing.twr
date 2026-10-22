@@ -1,0 +1,467 @@
+--------------------------------------------------------------------------------
+Release 14.7 Trace  (lin64)
+Copyright (c) 1995-2013 Xilinx, Inc.  All rights reserved.
+
+/home/lcubo/.local/share/fpga-python/toolchain/Xilinx/14.7/ISE_DS/ISE/bin/lin64/unwrapped/trce
+-v 10 -o timing.twr routed.ncd design.pcf
+
+Design file:              routed.ncd
+Physical constraint file: design.pcf
+Device,package,speed:     xc6slx45,csg324,C,-2 (PRODUCTION 1.23 2013-10-13)
+Report level:             verbose report, limited to 10 items per constraint
+
+Environment Variable      Effect 
+--------------------      ------ 
+NONE                      No environment variables were set
+--------------------------------------------------------------------------------
+
+INFO:Timing:3412 - To improve timing, see the Timing Closure User Guide (UG612).
+INFO:Timing:2752 - To get complete path coverage, use the unconstrained paths 
+   option. All paths that are not constrained will be reported in the 
+   unconstrained paths section(s) of the report.
+INFO:Timing:3339 - The clock-to-out numbers in this timing report are based on 
+   a 50 Ohm transmission line loading model.  For the details of this model, 
+   and for more information on accounting for different loading conditions, 
+   please see the device datasheet.
+
+================================================================================
+Timing constraint: TS_clock_100mhz = PERIOD TIMEGRP "clock_100mhz" 10 ns HIGH 
+50%;
+For more information, see Period Analysis in the Timing Closure User Guide (UG612).
+
+ 2492 paths analyzed, 617 endpoints analyzed, 0 failing endpoints
+ 0 timing errors detected. (0 setup errors, 0 hold errors, 0 component switching limit errors)
+ Minimum period is   5.581ns.
+--------------------------------------------------------------------------------
+Slack:                  4.419ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               conditioning/reset (FF)
+  Destination:          receiver/rx_sync (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      5.473ns (Levels of Logic = 1)
+  Clock Path Skew:      -0.073ns (0.599 - 0.672)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: conditioning/reset to receiver/rx_sync
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X27Y78.CQ      Tcko                  0.430   conditioning/reset
+                                                       conditioning/reset
+    SLICE_X58Y117.D5     net (fanout=35)       4.694   conditioning/reset
+    SLICE_X58Y117.CLK    Tas                   0.349   receiver/rx_sync
+                                                       receiver/Mmux_rx_meta_PWR_3_o_MUX_40_o11
+                                                       receiver/rx_sync
+    -------------------------------------------------  ---------------------------
+    Total                                      5.473ns (0.779ns logic, 4.694ns route)
+                                                       (14.2% logic, 85.8% route)
+
+--------------------------------------------------------------------------------
+Slack:                  4.511ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               conditioning/reset (FF)
+  Destination:          heartbeat_1 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      5.368ns (Levels of Logic = 0)
+  Clock Path Skew:      -0.086ns (0.683 - 0.769)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: conditioning/reset to heartbeat_1
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X27Y78.CQ      Tcko                  0.430   conditioning/reset
+                                                       conditioning/reset
+    SLICE_X58Y46.SR      net (fanout=35)       4.509   conditioning/reset
+    SLICE_X58Y46.CLK     Tsrck                 0.429   heartbeat<3>
+                                                       heartbeat_1
+    -------------------------------------------------  ---------------------------
+    Total                                      5.368ns (0.859ns logic, 4.509ns route)
+                                                       (16.0% logic, 84.0% route)
+
+--------------------------------------------------------------------------------
+Slack:                  4.522ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               conditioning/reset (FF)
+  Destination:          heartbeat_0 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      5.357ns (Levels of Logic = 0)
+  Clock Path Skew:      -0.086ns (0.683 - 0.769)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: conditioning/reset to heartbeat_0
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X27Y78.CQ      Tcko                  0.430   conditioning/reset
+                                                       conditioning/reset
+    SLICE_X58Y46.SR      net (fanout=35)       4.509   conditioning/reset
+    SLICE_X58Y46.CLK     Tsrck                 0.418   heartbeat<3>
+                                                       heartbeat_0
+    -------------------------------------------------  ---------------------------
+    Total                                      5.357ns (0.848ns logic, 4.509ns route)
+                                                       (15.8% logic, 84.2% route)
+
+--------------------------------------------------------------------------------
+Slack:                  4.545ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               conditioning/reset (FF)
+  Destination:          heartbeat_2 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      5.334ns (Levels of Logic = 0)
+  Clock Path Skew:      -0.086ns (0.683 - 0.769)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: conditioning/reset to heartbeat_2
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X27Y78.CQ      Tcko                  0.430   conditioning/reset
+                                                       conditioning/reset
+    SLICE_X58Y46.SR      net (fanout=35)       4.509   conditioning/reset
+    SLICE_X58Y46.CLK     Tsrck                 0.395   heartbeat<3>
+                                                       heartbeat_2
+    -------------------------------------------------  ---------------------------
+    Total                                      5.334ns (0.825ns logic, 4.509ns route)
+                                                       (15.5% logic, 84.5% route)
+
+--------------------------------------------------------------------------------
+Slack:                  4.547ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               conditioning/reset (FF)
+  Destination:          receiver/rx_meta (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      5.345ns (Levels of Logic = 1)
+  Clock Path Skew:      -0.073ns (0.599 - 0.672)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: conditioning/reset to receiver/rx_meta
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X27Y78.CQ      Tcko                  0.430   conditioning/reset
+                                                       conditioning/reset
+    SLICE_X58Y117.D5     net (fanout=35)       4.694   conditioning/reset
+    SLICE_X58Y117.CLK    Tas                   0.221   receiver/rx_sync
+                                                       receiver/Mmux_rx_PWR_3_o_MUX_39_o11
+                                                       receiver/rx_meta
+    -------------------------------------------------  ---------------------------
+    Total                                      5.345ns (0.651ns logic, 4.694ns route)
+                                                       (12.2% logic, 87.8% route)
+
+--------------------------------------------------------------------------------
+Slack:                  4.559ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               conditioning/reset (FF)
+  Destination:          heartbeat_3 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      5.320ns (Levels of Logic = 0)
+  Clock Path Skew:      -0.086ns (0.683 - 0.769)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: conditioning/reset to heartbeat_3
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X27Y78.CQ      Tcko                  0.430   conditioning/reset
+                                                       conditioning/reset
+    SLICE_X58Y46.SR      net (fanout=35)       4.509   conditioning/reset
+    SLICE_X58Y46.CLK     Tsrck                 0.381   heartbeat<3>
+                                                       heartbeat_3
+    -------------------------------------------------  ---------------------------
+    Total                                      5.320ns (0.811ns logic, 4.509ns route)
+                                                       (15.2% logic, 84.8% route)
+
+--------------------------------------------------------------------------------
+Slack:                  4.695ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               conditioning/reset (FF)
+  Destination:          heartbeat_5 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      5.185ns (Levels of Logic = 0)
+  Clock Path Skew:      -0.085ns (0.684 - 0.769)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: conditioning/reset to heartbeat_5
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X27Y78.CQ      Tcko                  0.430   conditioning/reset
+                                                       conditioning/reset
+    SLICE_X58Y47.SR      net (fanout=35)       4.326   conditioning/reset
+    SLICE_X58Y47.CLK     Tsrck                 0.429   heartbeat<7>
+                                                       heartbeat_5
+    -------------------------------------------------  ---------------------------
+    Total                                      5.185ns (0.859ns logic, 4.326ns route)
+                                                       (16.6% logic, 83.4% route)
+
+--------------------------------------------------------------------------------
+Slack:                  4.702ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               receiver/rx_sync (FF)
+  Destination:          receiver/data_3 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      5.222ns (Levels of Logic = 2)
+  Clock Path Skew:      -0.041ns (0.591 - 0.632)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: receiver/rx_sync to receiver/data_3
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X58Y117.DQ     Tcko                  0.476   receiver/rx_sync
+                                                       receiver/rx_sync
+    SLICE_X44Y84.B3      net (fanout=23)       3.588   receiver/rx_sync
+    SLICE_X44Y84.B       Tilo                  0.254   receiver/bit_index<1>
+                                                       receiver/_n0166_inv1_rstpot
+    SLICE_X44Y82.C4      net (fanout=4)        0.565   receiver/_n0166_inv1_rstpot
+    SLICE_X44Y82.CLK     Tas                   0.339   receiver/data<5>
+                                                       receiver/data_3_dpot
+                                                       receiver/data_3
+    -------------------------------------------------  ---------------------------
+    Total                                      5.222ns (1.069ns logic, 4.153ns route)
+                                                       (20.5% logic, 79.5% route)
+
+--------------------------------------------------------------------------------
+Slack:                  4.706ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               conditioning/reset (FF)
+  Destination:          heartbeat_4 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      5.174ns (Levels of Logic = 0)
+  Clock Path Skew:      -0.085ns (0.684 - 0.769)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: conditioning/reset to heartbeat_4
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X27Y78.CQ      Tcko                  0.430   conditioning/reset
+                                                       conditioning/reset
+    SLICE_X58Y47.SR      net (fanout=35)       4.326   conditioning/reset
+    SLICE_X58Y47.CLK     Tsrck                 0.418   heartbeat<7>
+                                                       heartbeat_4
+    -------------------------------------------------  ---------------------------
+    Total                                      5.174ns (0.848ns logic, 4.326ns route)
+                                                       (16.4% logic, 83.6% route)
+
+--------------------------------------------------------------------------------
+Slack:                  4.729ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               conditioning/reset (FF)
+  Destination:          heartbeat_6 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      5.151ns (Levels of Logic = 0)
+  Clock Path Skew:      -0.085ns (0.684 - 0.769)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: conditioning/reset to heartbeat_6
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X27Y78.CQ      Tcko                  0.430   conditioning/reset
+                                                       conditioning/reset
+    SLICE_X58Y47.SR      net (fanout=35)       4.326   conditioning/reset
+    SLICE_X58Y47.CLK     Tsrck                 0.395   heartbeat<7>
+                                                       heartbeat_6
+    -------------------------------------------------  ---------------------------
+    Total                                      5.151ns (0.825ns logic, 4.326ns route)
+                                                       (16.0% logic, 84.0% route)
+
+--------------------------------------------------------------------------------
+
+Component Switching Limit Checks: TS_clock_100mhz = PERIOD TIMEGRP "clock_100mhz" 10 ns HIGH 50%;
+--------------------------------------------------------------------------------
+Slack: 7.334ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 2.666ns (375.094MHz) (Tbcper_I)
+  Physical resource: clk_BUFGP/BUFG/I0
+  Logical resource: clk_BUFGP/BUFG/I0
+  Location pin: BUFGMUX_X2Y4.I0
+  Clock network: clk_BUFGP/IBUFG
+--------------------------------------------------------------------------------
+Slack: 8.743ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 1.257ns (795.545MHz) (Tcp)
+  Physical resource: transmitter/frame<6>/CLK
+  Logical resource: Mram_fifo1_RAMA/CLK
+  Location pin: SLICE_X44Y79.CLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 8.743ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 1.257ns (795.545MHz) (Tcp)
+  Physical resource: transmitter/frame<6>/CLK
+  Logical resource: Mram_fifo1_RAMA_D1/CLK
+  Location pin: SLICE_X44Y79.CLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 8.743ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 1.257ns (795.545MHz) (Tcp)
+  Physical resource: transmitter/frame<6>/CLK
+  Logical resource: Mram_fifo1_RAMB/CLK
+  Location pin: SLICE_X44Y79.CLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 8.743ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 1.257ns (795.545MHz) (Tcp)
+  Physical resource: transmitter/frame<6>/CLK
+  Logical resource: Mram_fifo1_RAMB_D1/CLK
+  Location pin: SLICE_X44Y79.CLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 8.743ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 1.257ns (795.545MHz) (Tcp)
+  Physical resource: transmitter/frame<6>/CLK
+  Logical resource: Mram_fifo1_RAMC/CLK
+  Location pin: SLICE_X44Y79.CLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 8.743ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 1.257ns (795.545MHz) (Tcp)
+  Physical resource: transmitter/frame<6>/CLK
+  Logical resource: Mram_fifo1_RAMC_D1/CLK
+  Location pin: SLICE_X44Y79.CLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 8.743ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 1.257ns (795.545MHz) (Tcp)
+  Physical resource: transmitter/frame<6>/CLK
+  Logical resource: Mram_fifo1_RAMD/CLK
+  Location pin: SLICE_X44Y79.CLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 8.743ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 1.257ns (795.545MHz) (Tcp)
+  Physical resource: transmitter/frame<6>/CLK
+  Logical resource: Mram_fifo1_RAMD_D1/CLK
+  Location pin: SLICE_X44Y79.CLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 8.743ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 1.257ns (795.545MHz) (Tcp)
+  Physical resource: transmitter/frame<7>/CLK
+  Logical resource: Mram_fifo22/DP/CLK
+  Location pin: SLICE_X44Y80.CLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+
+
+All constraints were met.
+
+
+Data Sheet report:
+-----------------
+All values displayed in nanoseconds (ns)
+
+Clock to Setup on destination clock clk
+---------------+---------+---------+---------+---------+
+               | Src:Rise| Src:Fall| Src:Rise| Src:Fall|
+Source Clock   |Dest:Rise|Dest:Rise|Dest:Fall|Dest:Fall|
+---------------+---------+---------+---------+---------+
+clk            |    5.581|         |         |         |
+---------------+---------+---------+---------+---------+
+
+
+Timing summary:
+---------------
+
+Timing errors: 0  Score: 0  (Setup/Max: 0, Hold: 0)
+
+Constraints cover 2492 paths, 0 nets, and 608 connections
+
+Design statistics:
+   Minimum period:   5.581ns{1}   (Maximum frequency: 179.179MHz)
+
+
+------------------------------------Footnotes-----------------------------------
+1)  The minimum period statistic assumes all single cycle delays.
+
+Analysis completed Thu Oct 22 19:08:01 2026 
+--------------------------------------------------------------------------------
+
+Trace Settings:
+-------------------------
+Trace Settings 
+
+Peak Memory Usage: 433 MB
+
+
+
