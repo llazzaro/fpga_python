@@ -29,13 +29,13 @@ def main():
       assert result.outputs==(a+b,) and result.status==0 and result.instructions==9,result
       record('same_upload_call',a=a,b=b,**result_fields(result),host_run_ms=round(elapsed,3))
      variants=[('nested_argument_evaluation','''def first(a,b): return a
-    def second(a,b): return b
-    def add(a,b): return a+b
-    def entry(a,b): return a + add(first(b,a),second(a,b)) + b
+def second(a,b): return b
+def add(a,b): return a+b
+def entry(a,b): return a + add(first(b,a),second(a,b)) + b
     '''),('four_active_frames','''def bottom(a,b): return a+b
-    def third(a,b): return bottom(b,a)+a
-    def second(a,b): return third(a,b)+b
-    def entry(a,b): return second(a,b)+a
+def third(a,b): return bottom(b,a)+a
+def second(a,b): return third(a,b)+b
+def entry(a,b): return second(a,b)+a
     ''')]
      for name,code in variants:
       namespace={};exec(code,namespace)

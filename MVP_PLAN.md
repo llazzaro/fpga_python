@@ -9,10 +9,10 @@ VM remains a regression reference. See [the native bytecode plan and contract](d
 Open architecture work: [native Python extensions](docs/native-extension-gap.md)
 are not supported. Pydantic's Rust extension and its Python object/runtime needs
 must be addressed before claiming Pydantic or FastAPI compatibility entirely on
-Atlys. This does not block the next small bytecode milestone: genuine CPython
-`CALL` between Python functions, with bounded call frames, arguments, return
-values and regression tests. Completing that milestone will not close the
-native-extension problem.
+Atlys. The independent bytecode milestone is now physically verified: genuine
+CPython `CALL` between Python functions, with bounded call frames, arguments,
+return values and regression tests. See the [CALL hardware evidence](docs/hardware/2026-10-22-calls/README.md).
+This milestone does not close the native-extension problem.
 
 Build a small processor that executes a restricted Python program from instruction memory on the available Digilent Atlys board. The first demonstration runs a loop, computes the sum of 1 through 10, and prints `55`. Start with a software reference model and RTL simulation, then run the same program on the Atlys.
 

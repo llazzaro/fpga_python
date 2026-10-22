@@ -1,0 +1,593 @@
+--------------------------------------------------------------------------------
+Release 14.7 Trace  (lin64)
+Copyright (c) 1995-2013 Xilinx, Inc.  All rights reserved.
+
+/home/lcubo/.local/share/fpga-python/toolchain/Xilinx/14.7/ISE_DS/ISE/bin/lin64/unwrapped/trce
+-v 10 -o timing.twr routed.ncd design.pcf
+
+Design file:              routed.ncd
+Physical constraint file: design.pcf
+Device,package,speed:     xc6slx45,csg324,C,-2 (PRODUCTION 1.23 2013-10-13)
+Report level:             verbose report, limited to 10 items per constraint
+
+Environment Variable      Effect 
+--------------------      ------ 
+NONE                      No environment variables were set
+--------------------------------------------------------------------------------
+
+INFO:Timing:3412 - To improve timing, see the Timing Closure User Guide (UG612).
+INFO:Timing:2752 - To get complete path coverage, use the unconstrained paths 
+   option. All paths that are not constrained will be reported in the 
+   unconstrained paths section(s) of the report.
+INFO:Timing:3339 - The clock-to-out numbers in this timing report are based on 
+   a 50 Ohm transmission line loading model.  For the details of this model, 
+   and for more information on accounting for different loading conditions, 
+   please see the device datasheet.
+
+================================================================================
+Timing constraint: TS_clock_100mhz = PERIOD TIMEGRP "clock_100mhz" 10 ns HIGH 
+50%;
+For more information, see Period Analysis in the Timing Closure User Guide (UG612).
+
+ 1719758 paths analyzed, 19814 endpoints analyzed, 0 failing endpoints
+ 0 timing errors detected. (0 setup errors, 0 hold errors, 0 component switching limit errors)
+ Minimum period is   9.669ns.
+--------------------------------------------------------------------------------
+Slack:                  0.331ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/frame_level_0_1 (FF)
+  Destination:          system/stack_ff_424_9 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.576ns (Levels of Logic = 6)
+  Clock Path Skew:      -0.058ns (0.581 - 0.639)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/frame_level_0_1 to system/stack_ff_424_9
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X17Y25.AQ      Tcko                  0.430   system/core/frame_level_0_1
+                                                       system/core/frame_level_0_1
+    SLICE_X17Y28.C6      net (fanout=2)        0.552   system/core/frame_level_0_1
+    SLICE_X17Y28.C       Tilo                  0.259   system/stack_ff_384_1
+                                                       system/core/Msub_caller_frame_xor<0>11_INV_0
+    SLICE_X18Y30.A2      net (fanout=39)       1.318   system/core/caller_frame<0>
+    SLICE_X18Y30.AMUX    Tilo                  0.326   system/core/_n0943<6>
+                                                       system/core/Mram_saved_sp1/DP
+    SLICE_X24Y33.D5      net (fanout=52)       2.454   system/core/Madd_caller_frame[1]_GND_7_o_add_247_OUT_cy<0>
+    SLICE_X24Y33.D       Tilo                  0.235   system/stack_ff_159_32
+                                                       system/core/_n12151_1
+    SLICE_X27Y34.C5      net (fanout=2)        0.648   system/core/_n12151
+    SLICE_X27Y34.C       Tilo                  0.259   conditioning/reset
+                                                       system/core/stack_trst_416LogicTrst11
+    SLICE_X31Y39.B2      net (fanout=17)       2.233   system/core/stack_trst_416LogicTrst1
+    SLICE_X31Y39.B       Tilo                  0.259   system/stack_ff_426_11
+                                                       system/core/stack_trst_424LogicTrst_SW1
+    SLICE_X31Y39.A5      net (fanout=1)        0.230   N3990
+    SLICE_X31Y39.CLK     Tas                   0.373   system/stack_ff_426_11
+                                                       system/core/stack_trst_424LogicTrst
+                                                       system/stack_ff_424_9
+    -------------------------------------------------  ---------------------------
+    Total                                      9.576ns (2.141ns logic, 7.435ns route)
+                                                       (22.4% logic, 77.6% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.332ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/frame_level_0 (FF)
+  Destination:          system/stack_ff_985_26 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.626ns (Levels of Logic = 3)
+  Clock Path Skew:      -0.007ns (0.629 - 0.636)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/frame_level_0 to system/stack_ff_985_26
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X15Y23.AQ      Tcko                  0.430   system/core/frame_level<1>
+                                                       system/core/frame_level_0
+    SLICE_X14Y33.C2      net (fanout=354)      1.731   system/core/frame_level<0>
+    SLICE_X14Y33.C       Tilo                  0.255   system/stack_ff_628_21
+                                                       system/core/_n114611
+    SLICE_X13Y44.D2      net (fanout=12)       3.830   system/core/_n11461
+    SLICE_X13Y44.D       Tilo                  0.259   system/stack_type_ff_35_1
+                                                       system/core/_n11661
+    SLICE_X8Y47.D3       net (fanout=68)       0.872   system/core/_n1166
+    SLICE_X8Y47.D        Tilo                  0.235   system/stack_ff_834_3
+                                                       system/core/_n50751
+    SLICE_X5Y54.CE       net (fanout=25)       1.624   system/core/_n5075
+    SLICE_X5Y54.CLK      Tceck                 0.390   system/stack_ff_976_17
+                                                       system/stack_ff_985_26
+    -------------------------------------------------  ---------------------------
+    Total                                      9.626ns (1.569ns logic, 8.057ns route)
+                                                       (16.3% logic, 83.7% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.333ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/opcode_7 (FF)
+  Destination:          system/stack_type_ff_50_0 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.623ns (Levels of Logic = 4)
+  Clock Path Skew:      -0.009ns (0.632 - 0.641)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/opcode_7 to system/stack_type_ff_50_0
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X8Y21.DQ       Tcko                  0.476   system/core/opcode<7>
+                                                       system/core/opcode_7
+    SLICE_X13Y28.B2      net (fanout=6)        1.283   system/core/opcode<7>
+    SLICE_X13Y28.B       Tilo                  0.259   system/core/_n11801
+                                                       system/core/opcode[7]_GND_7_o_equal_273_o<7>11
+    SLICE_X13Y28.C4      net (fanout=2)        0.329   system/core/opcode[7]_GND_7_o_equal_273_o<7>1
+    SLICE_X13Y28.C       Tilo                  0.259   system/core/_n11801
+                                                       system/core/opcode[7]_GND_7_o_equal_273_o<7>2
+    SLICE_X13Y45.C6      net (fanout=73)       3.522   system/core/opcode[7]_GND_7_o_equal_273_o
+    SLICE_X13Y45.C       Tilo                  0.259   system/stack_type_ff_22_0
+                                                       system/core/_n11941
+    SLICE_X15Y56.A3      net (fanout=68)       2.089   system/core/_n1194
+    SLICE_X15Y56.A       Tilo                  0.259   system/core/_n45631
+                                                       system/core/_n44351_1
+    SLICE_X14Y53.CE      net (fanout=1)        0.575   system/core/_n44351
+    SLICE_X14Y53.CLK     Tceck                 0.313   system/stack_type_ff_51_1
+                                                       system/stack_type_ff_50_0
+    -------------------------------------------------  ---------------------------
+    Total                                      9.623ns (1.825ns logic, 7.798ns route)
+                                                       (19.0% logic, 81.0% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.337ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/budget_13 (FF)
+  Destination:          system/core/right_value_24 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.589ns (Levels of Logic = 5)
+  Clock Path Skew:      -0.039ns (0.640 - 0.679)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/budget_13 to system/core/right_value_24
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X23Y15.BQ      Tcko                  0.430   system/core/budget<15>
+                                                       system/core/budget_13
+    SLICE_X22Y15.C2      net (fanout=1)        1.352   system/core/budget<13>
+    SLICE_X22Y15.COUT    Topcyc                0.351   system/core/Mcompar_instruction_count[31]_budget[31]_LessThan_53_o_cy<7>
+                                                       system/core/Mcompar_instruction_count[31]_budget[31]_LessThan_53_o_lutdi6
+                                                       system/core/Mcompar_instruction_count[31]_budget[31]_LessThan_53_o_cy<7>
+    SLICE_X22Y16.CIN     net (fanout=1)        0.003   system/core/Mcompar_instruction_count[31]_budget[31]_LessThan_53_o_cy<7>
+    SLICE_X22Y16.COUT    Tbyp                  0.093   system/core/Mcompar_instruction_count[31]_budget[31]_LessThan_53_o_cy<11>
+                                                       system/core/Mcompar_instruction_count[31]_budget[31]_LessThan_53_o_cy<11>
+    SLICE_X22Y17.CIN     net (fanout=1)        0.003   system/core/Mcompar_instruction_count[31]_budget[31]_LessThan_53_o_cy<11>
+    SLICE_X22Y17.CMUX    Tcinc                 0.302   system/core/Mcompar_instruction_count[31]_budget[31]_LessThan_53_o_cy<14>
+                                                       system/core/Mcompar_instruction_count[31]_budget[31]_LessThan_53_o_cy<14>
+    SLICE_X19Y18.C3      net (fanout=1)        0.866   system/core/Mcompar_instruction_count[31]_budget[31]_LessThan_53_o_cy<14>
+    SLICE_X19Y18.C       Tilo                  0.259   system/core/status<2>
+                                                       system/core/Mcompar_instruction_count[31]_budget[31]_LessThan_53_o_cy<15>
+    SLICE_X14Y23.C5      net (fanout=6)        1.123   system/core/Mcompar_instruction_count[31]_budget[31]_LessThan_53_o_cy<15>
+    SLICE_X14Y23.C       Tilo                  0.255   system/core/state_FSM_FFd2
+                                                       system/core/busy_instruction_count[31]_AND_304_o1
+    SLICE_X24Y50.CE      net (fanout=112)      4.263   system/core/busy_instruction_count[31]_AND_304_o
+    SLICE_X24Y50.CLK     Tceck                 0.289   system/core/right_value<24>
+                                                       system/core/right_value_24
+    -------------------------------------------------  ---------------------------
+    Total                                      9.589ns (1.979ns logic, 7.610ns route)
+                                                       (20.6% logic, 79.4% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.337ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/frame_level_0_1 (FF)
+  Destination:          system/stack_ff_705_2 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.602ns (Levels of Logic = 6)
+  Clock Path Skew:      -0.026ns (0.613 - 0.639)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/frame_level_0_1 to system/stack_ff_705_2
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X17Y25.AQ      Tcko                  0.430   system/core/frame_level_0_1
+                                                       system/core/frame_level_0_1
+    SLICE_X17Y28.C6      net (fanout=2)        0.552   system/core/frame_level_0_1
+    SLICE_X17Y28.C       Tilo                  0.259   system/stack_ff_384_1
+                                                       system/core/Msub_caller_frame_xor<0>11_INV_0
+    SLICE_X18Y30.A2      net (fanout=39)       1.318   system/core/caller_frame<0>
+    SLICE_X18Y30.AMUX    Tilo                  0.326   system/core/_n0943<6>
+                                                       system/core/Mram_saved_sp1/DP
+    SLICE_X9Y34.C4       net (fanout=52)       2.328   system/core/Madd_caller_frame[1]_GND_7_o_add_247_OUT_cy<0>
+    SLICE_X9Y34.C        Tilo                  0.259   system/stack_ff_487_8
+                                                       system/core/_n12241_1
+    SLICE_X8Y35.C3       net (fanout=2)        0.659   system/core/_n12241
+    SLICE_X8Y35.C        Tilo                  0.235   system/core/stack_trst_704LogicTrst1
+                                                       system/core/stack_trst_704LogicTrst11
+    SLICE_X0Y35.B1       net (fanout=17)       1.497   system/core/stack_trst_704LogicTrst1
+    SLICE_X0Y35.B        Tilo                  0.235   system/stack_ff_705_2
+                                                       system/core/stack_trst_705LogicTrst_SW1
+    SLICE_X0Y35.A1       net (fanout=1)        1.155   N3400
+    SLICE_X0Y35.CLK      Tas                   0.349   system/stack_ff_705_2
+                                                       system/core/stack_trst_705LogicTrst
+                                                       system/stack_ff_705_2
+    -------------------------------------------------  ---------------------------
+    Total                                      9.602ns (2.093ns logic, 7.509ns route)
+                                                       (21.8% logic, 78.2% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.339ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/opcode_5 (FF)
+  Destination:          system/stack_ff_582_7 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.590ns (Levels of Logic = 6)
+  Clock Path Skew:      -0.036ns (0.605 - 0.641)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/opcode_5 to system/stack_ff_582_7
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X8Y21.AQ       Tcko                  0.476   system/core/opcode<7>
+                                                       system/core/opcode_5
+    SLICE_X10Y25.B1      net (fanout=6)        1.028   system/core/opcode<5>
+    SLICE_X10Y25.B       Tilo                  0.254   system/core/opcode[7]_GND_7_o_equal_274_o
+                                                       system/core/opcode[7]_GND_7_o_equal_269_o<7>11
+    SLICE_X10Y25.A5      net (fanout=9)        0.271   system/core/opcode[7]_GND_7_o_equal_269_o<7>1
+    SLICE_X10Y25.A       Tilo                  0.254   system/core/opcode[7]_GND_7_o_equal_274_o
+                                                       system/core/opcode[7]_GND_7_o_equal_270_o<7>11
+    SLICE_X17Y37.D5      net (fanout=5)        1.409   system/core/opcode[7]_GND_7_o_equal_270_o<7>1
+    SLICE_X17Y37.D       Tilo                  0.259   system/stack_ff_257_2
+                                                       system/core/Mmux_GND_7_o_GND_7_o_MUX_3962_o11
+    SLICE_X15Y37.C6      net (fanout=1064)     0.476   system/core/GND_7_o_GND_7_o_MUX_3962_o
+    SLICE_X15Y37.C       Tilo                  0.259   system/stack_ff_743_8
+                                                       system/core/Mmux__n1095301
+    SLICE_X25Y41.B3      net (fanout=32)       4.042   system/core/_n1095<7>
+    SLICE_X25Y41.B       Tilo                  0.259   system/stack_ff_582_7
+                                                       system/core/stack_trst_582LogicTrst_SW1
+    SLICE_X25Y41.A5      net (fanout=1)        0.230   N3666
+    SLICE_X25Y41.CLK     Tas                   0.373   system/stack_ff_582_7
+                                                       system/core/stack_trst_582LogicTrst
+                                                       system/stack_ff_582_7
+    -------------------------------------------------  ---------------------------
+    Total                                      9.590ns (2.134ns logic, 7.456ns route)
+                                                       (22.3% logic, 77.7% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.340ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/frame_level_0 (FF)
+  Destination:          system/stack_ff_976_17 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.618ns (Levels of Logic = 3)
+  Clock Path Skew:      -0.007ns (0.629 - 0.636)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/frame_level_0 to system/stack_ff_976_17
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X15Y23.AQ      Tcko                  0.430   system/core/frame_level<1>
+                                                       system/core/frame_level_0
+    SLICE_X14Y33.C2      net (fanout=354)      1.731   system/core/frame_level<0>
+    SLICE_X14Y33.C       Tilo                  0.255   system/stack_ff_628_21
+                                                       system/core/_n114611
+    SLICE_X13Y44.D2      net (fanout=12)       3.830   system/core/_n11461
+    SLICE_X13Y44.D       Tilo                  0.259   system/stack_type_ff_35_1
+                                                       system/core/_n11661
+    SLICE_X8Y47.D3       net (fanout=68)       0.872   system/core/_n1166
+    SLICE_X8Y47.D        Tilo                  0.235   system/stack_ff_834_3
+                                                       system/core/_n50751
+    SLICE_X5Y54.CE       net (fanout=25)       1.624   system/core/_n5075
+    SLICE_X5Y54.CLK      Tceck                 0.382   system/stack_ff_976_17
+                                                       system/stack_ff_976_17
+    -------------------------------------------------  ---------------------------
+    Total                                      9.618ns (1.561ns logic, 8.057ns route)
+                                                       (16.2% logic, 83.8% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.341ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/opcode_0 (FF)
+  Destination:          system/stack_ff_896_1 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.608ns (Levels of Logic = 4)
+  Clock Path Skew:      -0.016ns (0.628 - 0.644)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/opcode_0 to system/stack_ff_896_1
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X8Y20.DQ       Tcko                  0.476   system/core/opcode<0>
+                                                       system/core/opcode_0
+    SLICE_X13Y44.C1      net (fanout=17)       4.954   system/core/opcode<0>
+    SLICE_X13Y44.C       Tilo                  0.259   system/stack_type_ff_35_1
+                                                       system/core/Mmux_GND_7_o_GND_7_o_MUX_3962_o11_2
+    SLICE_X4Y51.C5       net (fanout=8)        1.283   system/core/Mmux_GND_7_o_GND_7_o_MUX_3962_o111
+    SLICE_X4Y51.C        Tilo                  0.235   system/stack_ff_977_18
+                                                       system/core/_n11641
+    SLICE_X2Y55.A2       net (fanout=68)       1.665   system/core/_n1164
+    SLICE_X2Y55.A        Tilo                  0.254   system/stack_ff_896_1
+                                                       system/core/stack_trst_896LogicTrst_SW1
+    SLICE_X2Y55.B6       net (fanout=1)        0.143   N3014
+    SLICE_X2Y55.CLK      Tas                   0.339   system/stack_ff_896_1
+                                                       system/core/stack_trst_896LogicTrst
+                                                       system/stack_ff_896_1
+    -------------------------------------------------  ---------------------------
+    Total                                      9.608ns (1.563ns logic, 8.045ns route)
+                                                       (16.3% logic, 83.7% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.347ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/opcode_5 (FF)
+  Destination:          system/stack_ff_973_14 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.613ns (Levels of Logic = 6)
+  Clock Path Skew:      -0.005ns (0.636 - 0.641)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/opcode_5 to system/stack_ff_973_14
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X8Y21.AQ       Tcko                  0.476   system/core/opcode<7>
+                                                       system/core/opcode_5
+    SLICE_X10Y25.B1      net (fanout=6)        1.028   system/core/opcode<5>
+    SLICE_X10Y25.B       Tilo                  0.254   system/core/opcode[7]_GND_7_o_equal_274_o
+                                                       system/core/opcode[7]_GND_7_o_equal_269_o<7>11
+    SLICE_X10Y25.A5      net (fanout=9)        0.271   system/core/opcode[7]_GND_7_o_equal_269_o<7>1
+    SLICE_X10Y25.A       Tilo                  0.254   system/core/opcode[7]_GND_7_o_equal_274_o
+                                                       system/core/opcode[7]_GND_7_o_equal_270_o<7>11
+    SLICE_X17Y37.D5      net (fanout=5)        1.409   system/core/opcode[7]_GND_7_o_equal_270_o<7>1
+    SLICE_X17Y37.D       Tilo                  0.259   system/stack_ff_257_2
+                                                       system/core/Mmux_GND_7_o_GND_7_o_MUX_3962_o11
+    SLICE_X17Y35.D6      net (fanout=1064)     0.473   system/core/GND_7_o_GND_7_o_MUX_3962_o
+    SLICE_X17Y35.D       Tilo                  0.259   system/stack_ff_646_7
+                                                       system/core/Mmux__n109551
+    SLICE_X11Y60.A6      net (fanout=32)       4.155   system/core/_n1095<14>
+    SLICE_X11Y60.A       Tilo                  0.259   system/stack_ff_973_14
+                                                       system/core/stack_trst_973LogicTrst_SW1
+    SLICE_X11Y60.B6      net (fanout=1)        0.143   N2848
+    SLICE_X11Y60.CLK     Tas                   0.373   system/stack_ff_973_14
+                                                       system/core/stack_trst_973LogicTrst
+                                                       system/stack_ff_973_14
+    -------------------------------------------------  ---------------------------
+    Total                                      9.613ns (2.134ns logic, 7.479ns route)
+                                                       (22.2% logic, 77.8% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.347ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/opcode_7 (FF)
+  Destination:          system/stack_ff_884_21 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.608ns (Levels of Logic = 4)
+  Clock Path Skew:      -0.010ns (0.631 - 0.641)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/opcode_7 to system/stack_ff_884_21
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X8Y21.DQ       Tcko                  0.476   system/core/opcode<7>
+                                                       system/core/opcode_7
+    SLICE_X13Y28.B2      net (fanout=6)        1.283   system/core/opcode<7>
+    SLICE_X13Y28.B       Tilo                  0.259   system/core/_n11801
+                                                       system/core/opcode[7]_GND_7_o_equal_273_o<7>11
+    SLICE_X13Y28.C4      net (fanout=2)        0.329   system/core/opcode[7]_GND_7_o_equal_273_o<7>1
+    SLICE_X13Y28.C       Tilo                  0.259   system/core/_n11801
+                                                       system/core/opcode[7]_GND_7_o_equal_273_o<7>2
+    SLICE_X17Y49.A2      net (fanout=73)       4.156   system/core/opcode[7]_GND_7_o_equal_273_o
+    SLICE_X17Y49.A       Tilo                  0.259   system/stack_ff_970_11
+                                                       system/core/_n11961
+    SLICE_X16Y52.C5      net (fanout=68)       0.706   system/core/_n1196
+    SLICE_X16Y52.C       Tilo                  0.235   system/stack_type_ff_43_1
+                                                       system/core/_n46911
+    SLICE_X21Y54.CE      net (fanout=27)       1.264   system/core/_n4691
+    SLICE_X21Y54.CLK     Tceck                 0.382   system/stack_ff_884_21
+                                                       system/stack_ff_884_21
+    -------------------------------------------------  ---------------------------
+    Total                                      9.608ns (1.870ns logic, 7.738ns route)
+                                                       (19.5% logic, 80.5% route)
+
+--------------------------------------------------------------------------------
+
+Component Switching Limit Checks: TS_clock_100mhz = PERIOD TIMEGRP "clock_100mhz" 10 ns HIGH 50%;
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKA(Fmax))
+  Physical resource: system/loader/Mram_staging1/CLKAWRCLK
+  Logical resource: system/loader/Mram_staging1/CLKAWRCLK
+  Location pin: RAMB8_X0Y3.CLKAWRCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKB(Fmax))
+  Physical resource: system/loader/Mram_staging1/CLKBRDCLK
+  Logical resource: system/loader/Mram_staging1/CLKBRDCLK
+  Location pin: RAMB8_X0Y3.CLKBRDCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKA(Fmax))
+  Physical resource: system/loader/Mram_staging2/CLKAWRCLK
+  Logical resource: system/loader/Mram_staging2/CLKAWRCLK
+  Location pin: RAMB8_X0Y2.CLKAWRCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKB(Fmax))
+  Physical resource: system/loader/Mram_staging2/CLKBRDCLK
+  Logical resource: system/loader/Mram_staging2/CLKBRDCLK
+  Location pin: RAMB8_X0Y2.CLKBRDCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKA(Fmax))
+  Physical resource: system/core/Mram_code_memory1/CLKAWRCLK
+  Logical resource: system/core/Mram_code_memory1/CLKAWRCLK
+  Location pin: RAMB8_X0Y7.CLKAWRCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKB(Fmax))
+  Physical resource: system/core/Mram_code_memory1/CLKBRDCLK
+  Logical resource: system/core/Mram_code_memory1/CLKBRDCLK
+  Location pin: RAMB8_X0Y7.CLKBRDCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKA(Fmax))
+  Physical resource: system/core/Mram_code_memory2/CLKAWRCLK
+  Logical resource: system/core/Mram_code_memory2/CLKAWRCLK
+  Location pin: RAMB8_X0Y8.CLKAWRCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKB(Fmax))
+  Physical resource: system/core/Mram_code_memory2/CLKBRDCLK
+  Logical resource: system/core/Mram_code_memory2/CLKBRDCLK
+  Location pin: RAMB8_X0Y8.CLKBRDCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 7.334ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 2.666ns (375.094MHz) (Tbcper_I)
+  Physical resource: clk_BUFGP/BUFG/I0
+  Logical resource: clk_BUFGP/BUFG/I0
+  Location pin: BUFGMUX_X2Y4.I0
+  Clock network: clk_BUFGP/IBUFG
+--------------------------------------------------------------------------------
+Slack: 8.743ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 1.257ns (795.545MHz) (Tcp)
+  Physical resource: system/core/globals_map<29>/CLK
+  Logical resource: system/core/Mram_function_globals5_RAMA/CLK
+  Location pin: SLICE_X2Y10.CLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+
+
+All constraints were met.
+
+
+Data Sheet report:
+-----------------
+All values displayed in nanoseconds (ns)
+
+Clock to Setup on destination clock clk
+---------------+---------+---------+---------+---------+
+               | Src:Rise| Src:Fall| Src:Rise| Src:Fall|
+Source Clock   |Dest:Rise|Dest:Rise|Dest:Fall|Dest:Fall|
+---------------+---------+---------+---------+---------+
+clk            |    9.669|         |         |         |
+---------------+---------+---------+---------+---------+
+
+
+Timing summary:
+---------------
+
+Timing errors: 0  Score: 0  (Setup/Max: 0, Hold: 0)
+
+Constraints cover 1719758 paths, 0 nets, and 38886 connections
+
+Design statistics:
+   Minimum period:   9.669ns{1}   (Maximum frequency: 103.423MHz)
+
+
+------------------------------------Footnotes-----------------------------------
+1)  The minimum period statistic assumes all single cycle delays.
+
+Analysis completed Thu Oct 22 20:43:26 2026 
+--------------------------------------------------------------------------------
+
+Trace Settings:
+-------------------------
+Trace Settings 
+
+Peak Memory Usage: 548 MB
+
+
+

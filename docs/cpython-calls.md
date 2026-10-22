@@ -54,8 +54,9 @@ replacement between CP14/CF14 images, invalid function extents, corrupt-upload
 invalidation and reset/re-upload recovery. It saves a successful transcript to
 `build/hardware/calls-results.json` only after all assertions pass. The harness
 compares device responses with expected values; it does not program the FPGA.
-The new call-chain design has passed simulation/build checks; physical results
-must still be collected after reconnecting Adept and programming it.
+Physical Atlys checks passed on 22 October 2026, including all 26 argument
+pairs from one upload and the nested-call, fault and recovery checks above.
+See the [hardware evidence](hardware/2026-10-22-calls/README.md).
 
 ## Bounded runtime
 

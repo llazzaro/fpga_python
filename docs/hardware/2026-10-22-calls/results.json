@@ -1,0 +1,538 @@
+[
+  {
+    "check": "unchanged_bundle",
+    "image_hex": "43463134040e03000b000000020102080000000028001200ffffffff4000180000ffffff00000000000000000000000000000000800057012c0000000000000000000000230000000000000080005c010000000000000000570134020000000000002300",
+    "entry": 1,
+    "function_code_hex": [
+      "800057012c00000000000000000000002300",
+      "80005c010000000000000000570134020000000000002300"
+    ],
+    "global_maps": [
+      [
+        255,
+        255,
+        255,
+        255
+      ],
+      [
+        0,
+        255,
+        255,
+        255
+      ]
+    ]
+  },
+  {
+    "check": "same_upload_call",
+    "a": 20,
+    "b": 22,
+    "outputs": [
+      42
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.131
+  },
+  {
+    "check": "same_upload_call",
+    "a": -7,
+    "b": 12,
+    "outputs": [
+      5
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.12
+  },
+  {
+    "check": "same_upload_call",
+    "a": 125,
+    "b": 126,
+    "outputs": [
+      251
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.129
+  },
+  {
+    "check": "same_upload_call",
+    "a": -2147483648,
+    "b": 0,
+    "outputs": [
+      -2147483648
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.123
+  },
+  {
+    "check": "same_upload_call",
+    "a": 2147483647,
+    "b": 0,
+    "outputs": [
+      2147483647
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.125
+  },
+  {
+    "check": "same_upload_call",
+    "a": 0,
+    "b": 0,
+    "outputs": [
+      0
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.12
+  },
+  {
+    "check": "same_upload_call",
+    "a": 2766,
+    "b": -5186,
+    "outputs": [
+      -2420
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.121
+  },
+  {
+    "check": "same_upload_call",
+    "a": -53,
+    "b": -6467,
+    "outputs": [
+      -6520
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.13
+  },
+  {
+    "check": "same_upload_call",
+    "a": 8406,
+    "b": 9515,
+    "outputs": [
+      17921
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.131
+  },
+  {
+    "check": "same_upload_call",
+    "a": 2814,
+    "b": -1277,
+    "outputs": [
+      1537
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.138
+  },
+  {
+    "check": "same_upload_call",
+    "a": -7137,
+    "b": 9866,
+    "outputs": [
+      2729
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.122
+  },
+  {
+    "check": "same_upload_call",
+    "a": 2668,
+    "b": 6346,
+    "outputs": [
+      9014
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.13
+  },
+  {
+    "check": "same_upload_call",
+    "a": 576,
+    "b": -3974,
+    "outputs": [
+      -3398
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.136
+  },
+  {
+    "check": "same_upload_call",
+    "a": -7629,
+    "b": -6049,
+    "outputs": [
+      -13678
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.118
+  },
+  {
+    "check": "same_upload_call",
+    "a": 911,
+    "b": 8600,
+    "outputs": [
+      9511
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.116
+  },
+  {
+    "check": "same_upload_call",
+    "a": 6551,
+    "b": 4817,
+    "outputs": [
+      11368
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.119
+  },
+  {
+    "check": "same_upload_call",
+    "a": -9222,
+    "b": 6215,
+    "outputs": [
+      -3007
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.122
+  },
+  {
+    "check": "same_upload_call",
+    "a": -820,
+    "b": 772,
+    "outputs": [
+      -48
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.117
+  },
+  {
+    "check": "same_upload_call",
+    "a": -2972,
+    "b": -4270,
+    "outputs": [
+      -7242
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.125
+  },
+  {
+    "check": "same_upload_call",
+    "a": 9513,
+    "b": -3614,
+    "outputs": [
+      5899
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.124
+  },
+  {
+    "check": "same_upload_call",
+    "a": 9369,
+    "b": -930,
+    "outputs": [
+      8439
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.118
+  },
+  {
+    "check": "same_upload_call",
+    "a": -1989,
+    "b": 1002,
+    "outputs": [
+      -987
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.12
+  },
+  {
+    "check": "same_upload_call",
+    "a": 7402,
+    "b": -492,
+    "outputs": [
+      6910
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.118
+  },
+  {
+    "check": "same_upload_call",
+    "a": -1142,
+    "b": 6624,
+    "outputs": [
+      5482
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.121
+  },
+  {
+    "check": "same_upload_call",
+    "a": -3595,
+    "b": -4066,
+    "outputs": [
+      -7661
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.12
+  },
+  {
+    "check": "same_upload_call",
+    "a": -3387,
+    "b": -7645,
+    "outputs": [
+      -11032
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863,
+    "host_run_ms": 20.121
+  },
+  {
+    "check": "nested_argument_evaluation",
+    "a": 8,
+    "b": 3,
+    "outputs": [
+      17
+    ],
+    "status": "HALTED",
+    "instructions": 24,
+    "cycles": 112863,
+    "function_code_hex": [
+      "800056002300",
+      "800056012300",
+      "800057012c00000000000000000000002300",
+      "800056005c0100000000000000005c030000000000000000571034020000000000005c0500000000000000005701340200000000000034020000000000002c000000000000000000000056012c00000000000000000000002300"
+    ]
+  },
+  {
+    "check": "nested_argument_evaluation",
+    "a": -7,
+    "b": 12,
+    "outputs": [
+      29
+    ],
+    "status": "HALTED",
+    "instructions": 24,
+    "cycles": 112863,
+    "function_code_hex": [
+      "800056002300",
+      "800056012300",
+      "800057012c00000000000000000000002300",
+      "800056005c0100000000000000005c030000000000000000571034020000000000005c0500000000000000005701340200000000000034020000000000002c000000000000000000000056012c00000000000000000000002300"
+    ]
+  },
+  {
+    "check": "nested_argument_evaluation",
+    "a": 125,
+    "b": 126,
+    "outputs": [
+      503
+    ],
+    "status": "HALTED",
+    "instructions": 24,
+    "cycles": 112863,
+    "function_code_hex": [
+      "800056002300",
+      "800056012300",
+      "800057012c00000000000000000000002300",
+      "800056005c0100000000000000005c030000000000000000571034020000000000005c0500000000000000005701340200000000000034020000000000002c000000000000000000000056012c00000000000000000000002300"
+    ]
+  },
+  {
+    "check": "four_active_frames",
+    "a": 8,
+    "b": 3,
+    "outputs": [
+      30
+    ],
+    "status": "HALTED",
+    "instructions": 25,
+    "cycles": 112863,
+    "function_code_hex": [
+      "800057012c00000000000000000000002300",
+      "80005c0100000000000000005710340200000000000056002c00000000000000000000002300",
+      "80005c0100000000000000005701340200000000000056012c00000000000000000000002300",
+      "80005c0100000000000000005701340200000000000056002c00000000000000000000002300"
+    ]
+  },
+  {
+    "check": "four_active_frames",
+    "a": -7,
+    "b": 12,
+    "outputs": [
+      3
+    ],
+    "status": "HALTED",
+    "instructions": 25,
+    "cycles": 112863,
+    "function_code_hex": [
+      "800057012c00000000000000000000002300",
+      "80005c0100000000000000005710340200000000000056002c00000000000000000000002300",
+      "80005c0100000000000000005701340200000000000056012c00000000000000000000002300",
+      "80005c0100000000000000005701340200000000000056002c00000000000000000000002300"
+    ]
+  },
+  {
+    "check": "four_active_frames",
+    "a": 125,
+    "b": 126,
+    "outputs": [
+      627
+    ],
+    "status": "HALTED",
+    "instructions": 25,
+    "cycles": 112863,
+    "function_code_hex": [
+      "800057012c00000000000000000000002300",
+      "80005c0100000000000000005710340200000000000056002c00000000000000000000002300",
+      "80005c0100000000000000005701340200000000000056012c00000000000000000000002300",
+      "80005c0100000000000000005701340200000000000056002c00000000000000000000002300"
+    ]
+  },
+  {
+    "check": "recursive_frame_limit",
+    "outputs": [],
+    "status": "STACK_OVERFLOW",
+    "instructions": 16,
+    "cycles": 48
+  },
+  {
+    "check": "nested_instruction_budget",
+    "outputs": [],
+    "status": "TIMEOUT",
+    "instructions": 4,
+    "cycles": 13
+  },
+  {
+    "check": "callee_overflow",
+    "a": 2147483647,
+    "b": 1,
+    "outputs": [],
+    "status": "OVERFLOW",
+    "instructions": 7,
+    "cycles": 21
+  },
+  {
+    "check": "callee_overflow",
+    "a": -2147483648,
+    "b": -1,
+    "outputs": [],
+    "status": "OVERFLOW",
+    "instructions": 7,
+    "cycles": 21
+  },
+  {
+    "check": "image_replacement",
+    "magic": "CP14",
+    "outputs": [
+      42
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863
+  },
+  {
+    "check": "image_replacement",
+    "magic": "CF14",
+    "outputs": [
+      42
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863
+  },
+  {
+    "check": "image_replacement",
+    "magic": "CP14",
+    "outputs": [
+      42
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863
+  },
+  {
+    "check": "image_replacement",
+    "magic": "CF14",
+    "outputs": [
+      42
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863
+  },
+  {
+    "check": "invalid_function_extent_rejected",
+    "outputs": [],
+    "status": "INVALID_IMAGE",
+    "instructions": 4,
+    "cycles": 12
+  },
+  {
+    "check": "corrupt_bundle_disables_stale_code",
+    "upload_status": 5,
+    "run_status": 7
+  },
+  {
+    "check": "reset_upload_recovery",
+    "outputs": [
+      42
+    ],
+    "status": "HALTED",
+    "instructions": 9,
+    "cycles": 112863
+  },
+  {
+    "check": "summary",
+    "same_upload_pairs": 26,
+    "decoder_errors": 0,
+    "passed": true
+  }
+]

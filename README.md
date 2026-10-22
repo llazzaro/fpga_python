@@ -32,6 +32,8 @@ earlier custom VM below remains a tested reference and uses different images.
 The [function-call milestone](docs/cpython-calls.md) adds genuine `LOAD_GLOBAL`
 and `CALL` instructions, runtime arguments, bounded call frames and nested
 returns. The selected function's bytecode is not inlined or rewritten.
+[Physical Atlys checks](docs/hardware/2026-10-22-calls/README.md) passed for
+26 argument pairs from one upload, nested calls, four active frames and fault recovery.
 
 The [native-extension architectural problem](docs/native-extension-gap.md)
 remains open: compiled packages such as `pydantic-core` need a native execution
