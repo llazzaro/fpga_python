@@ -179,8 +179,8 @@ class CPythonSession(Session):
     """Native CP14 bitstream client; arguments travel in RUN, never in code."""
 
     def upload(self, image: bytes):
-        from .cpython import CPythonImage
-        CPythonImage.from_bytes(image)
+        from .cpython import load_image
+        load_image(image)
         self.command(UPLOAD, image)
 
     def call(self, a: int, b: int, budget: int = 100_000):
@@ -194,8 +194,8 @@ class CPythonSession(Session):
 
 
 def run_cpython_on_port(device, image, a, b, budget=100_000, timeout=10.0):
-    from .cpython import CPythonImage, integer_argument
-    CPythonImage.from_bytes(image)
+    from .cpython import load_image, integer_argument
+    load_image(image)
     integer_argument(a)
     integer_argument(b)
     if type(budget) is not int or not 0 <= budget <= 0xFFFFFFFF:

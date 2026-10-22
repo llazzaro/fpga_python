@@ -22,11 +22,16 @@ FPGA's returned value. It does not translate this function into custom opcodes.
 .venv/bin/fpga-python cpython-compile examples/add.py -o build/add.cp14
 .venv/bin/fpga-python cpython-disassemble build/add.cp14
 .venv/bin/python -m sim.run_cpython examples/add.py --a 20 --b 22
+.venv/bin/python -m sim.run_cpython examples/function_call.py --function entry --a 20 --b 22
 ```
 
 See [the native CPython guide](docs/cpython.md) for the separate bitstream,
 hardware commands, supported integer domain and regression coverage. The
 earlier custom VM below remains a tested reference and uses different images.
+
+The [function-call milestone](docs/cpython-calls.md) adds genuine `LOAD_GLOBAL`
+and `CALL` instructions, runtime arguments, bounded call frames and nested
+returns. The selected function's bytecode is not inlined or rewritten.
 
 The [native-extension architectural problem](docs/native-extension-gap.md)
 remains open: compiled packages such as `pydantic-core` need a native execution

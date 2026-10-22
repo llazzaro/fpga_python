@@ -9,9 +9,9 @@ the Python AST into the earlier custom instruction set.
 
 [The native-extension gap](native-extension-gap.md) tracks the missing native
 execution path and Python runtime interface needed by packages such as
-Pydantic. It remains unresolved. Small bytecode features, beginning with genuine
-Python-to-Python `CALL` and call frames, can proceed independently; they must not
-be presented as support for compiled extensions or Pydantic.
+Pydantic. It remains unresolved. [Python-to-Python `CALL` and call frames](cpython-calls.md)
+are a separate small bytecode milestone; they provide no support for compiled
+extensions or Pydantic.
 
 ## First function and commands
 
@@ -55,18 +55,21 @@ CPython [does not promise bytecode compatibility between releases](https://docs.
 ## Runtime contract
 
 The initial domain is two positional signed 32-bit integer arguments, two local
-slots and a four-entry integer stack. The host rejects non-integer arguments,
+slots and a four-entry integer stack for single-function CP14 images. Function
+bundles add up to four functions/active frames and eight tagged operand entries
+per frame; see [the call contract](cpython-calls.md). The host rejects non-integer arguments,
 booleans and out-of-range values. Addition overflow returns `OVERFLOW`, without
 wrapping. This is an explicitly bounded integer execution subset, not CPython's
 arbitrary-precision object runtime.
 
 Supported native instructions are `RESUME 0`, `NOP`, `LOAD_FAST`,
 `LOAD_FAST_BORROW`, the two fused local-load variants, `BINARY_OP 0` and
-`RETURN_VALUE`. Export rejects unsupported operations, local slots, closures,
+`RETURN_VALUE`. Bundles additionally support statically resolved `LOAD_GLOBAL`
+and positional `CALL 2`. Export rejects unsupported operations, local slots, closures,
 generators/coroutines, malformed cache layout and invalid stack use. The FPGA
 independently checks opcode, local index, stack bounds, code bounds, arithmetic
 overflow and instruction budget. General Python objects, constants, imports,
-calls, loops, heap allocation and FastAPI are future work.
+native/keyword calls, loops, heap allocation and FastAPI are future work.
 
 `cpython_vm.v` is an FPGA bytecode processor; no MicroBlaze or CPU running the
 CPython C interpreter is involved. The host validates and packages bytecode,

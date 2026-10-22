@@ -18,6 +18,7 @@ module fpga_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
     wire signed [31:0] out_data;
     wire [31:0] instruction_count, cycle_count;
     wire [31:0] unused_arg0, unused_arg1;
+    wire unused_bundle;
     serial_loader #(.FRAME_TIMEOUT_CYCLES(FRAME_TIMEOUT_CYCLES)) loader(
         .clk(clk),.reset(reset),.rx_data(rx_data),.rx_valid(rx_valid),.rx_error(rx_error),
         .tx_data(tx_data),.tx_valid(tx_valid),.tx_ready(tx_ready),
@@ -25,6 +26,7 @@ module fpga_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         .load_opcode(load_opcode),.load_operand(load_operand),.program_length(program_length),
         .instruction_budget(instruction_budget),.vm_busy(busy),.vm_done(done),.vm_status(status),
         .vm_arg0(unused_arg0),.vm_arg1(unused_arg1),
+        .vm_bundle(unused_bundle),
         .instruction_count(instruction_count),.cycle_count(cycle_count),
         .out_valid(out_valid),.out_data(out_data),.out_ready(out_ready),.image_valid(image_valid));
     fpga_vm core(

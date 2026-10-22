@@ -49,16 +49,16 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command.startswith("cpython-"):
-            from .cpython import CPythonImage, compile_function
+            from .cpython import load_image, compile_function
             if args.command == "cpython-compile":
                 image = compile_function(args.source.read_text(), args.function, str(args.source))
                 args.output.write_bytes(image.to_bytes())
                 return 0
             if args.command == "cpython-disassemble":
-                print(CPythonImage.from_bytes(args.image.read_bytes()).disassemble())
+                print(load_image(args.image.read_bytes()).disassemble())
                 return 0
             from .transport import run_cpython_on_port
-            image = (CPythonImage.from_bytes(args.input.read_bytes()) if args.image else
+            image = (load_image(args.input.read_bytes()) if args.image else
                      compile_function(args.input.read_text(), args.function, str(args.input)))
             result = run_cpython_on_port(args.port, image.to_bytes(), args.a, args.b,
                                          args.budget, args.timeout)

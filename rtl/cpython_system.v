@@ -11,6 +11,7 @@ module cpython_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
     output wire image_valid
 );
     wire vm_reset, vm_start, load_we, out_valid, out_ready;
+    wire bundle_image;
     wire [7:0] load_addr;
     wire [31:0] load_opcode, load_operand, instruction_budget, arg0, arg1;
     wire [31:0] instruction_count, cycle_count;
@@ -22,6 +23,7 @@ module cpython_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         .vm_reset(vm_reset),.vm_start(vm_start),.load_we(load_we),.load_addr(load_addr),
         .load_opcode(load_opcode),.load_operand(load_operand),.program_length(program_length),
         .instruction_budget(instruction_budget),.vm_arg0(arg0),.vm_arg1(arg1),
+        .vm_bundle(bundle_image),
         .vm_busy(busy),.vm_done(done),.vm_status(status),
         .instruction_count(instruction_count),.cycle_count(cycle_count),
         .out_valid(out_valid),.out_data(out_data),.out_ready(out_ready),.image_valid(image_valid));
@@ -29,6 +31,7 @@ module cpython_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         .clk(clk),.reset(reset|vm_reset),.start(vm_start),.load_we(load_we),.load_addr(load_addr),
         .load_opcode(load_opcode),.load_operand(load_operand),.program_length(program_length),
         .instruction_budget(instruction_budget),.arg0(arg0),.arg1(arg1),
+        .bundle_image(bundle_image),
         .out_ready(out_ready),.out_valid(out_valid),.out_data(out_data),
         .busy(busy),.done(done),.status(status),.instruction_count(instruction_count),
         .cycle_count(cycle_count),.pc(unused_pc));

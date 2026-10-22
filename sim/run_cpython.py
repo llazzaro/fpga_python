@@ -6,7 +6,7 @@ from pathlib import Path
 import struct
 
 from fpga_python.bytecode import Status
-from fpga_python.cpython import CPythonImage, compile_function, integer_argument
+from fpga_python.cpython import load_image, compile_function, integer_argument
 from fpga_python.transport import Decoder, Frame, encode_frame, UPLOAD, RUN, REPLY, OUTPUT, DONE
 from sim.run_system import run_actions
 
@@ -25,7 +25,7 @@ def main():
         integer_argument(args.b)
         if not 0 <= args.budget <= 0xffffffff:
             raise ValueError('budget must fit unsigned 32 bits')
-        image=(CPythonImage.from_bytes(args.input.read_bytes()) if args.image else
+        image=(load_image(args.input.read_bytes()) if args.image else
                compile_function(args.input.read_text(),args.function,str(args.input)))
         actions=[]
         for seq,(kind,payload) in enumerate(((UPLOAD,image.to_bytes()),

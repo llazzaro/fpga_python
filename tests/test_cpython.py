@@ -14,15 +14,49 @@ import unittest
 from unittest.mock import patch
 
 from fpga_python.cli import main
-from fpga_python.cpython import CPythonImage, compile_function, integer_argument, VERSION_WORD
+from fpga_python.cpython import (CPythonImage, CPythonBundle, compile_function,
+                                 compile_module, load_image, integer_argument, VERSION_WORD)
 from fpga_python.transport import Decoder, Frame, encode_frame, RESET, UPLOAD, RUN, REPLY, OUTPUT, DONE
 from sim.run_system import run_actions
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "examples/add.py").read_text()
+CALL_SOURCE = (ROOT / 'examples/function_call.py').read_text()
 
 
 class ExportTests(unittest.TestCase):
+    def test_call_bundle_preserves_every_function_and_global_binding(self):
+        bundle=compile_function(CALL_SOURCE,'entry')
+        self.assertIsInstance(bundle,CPythonBundle)
+        module=compile(CALL_SOURCE,'calls.py','exec',dont_inherit=True,optimize=0)
+        codes=[v for v in module.co_consts if isinstance(v,types.CodeType)]
+        self.assertEqual([v.code for v in bundle.functions],[v.co_code for v in codes])
+        self.assertEqual(bundle.globals_maps,((255,255,255,255),(0,255,255,255)))
+        self.assertEqual(load_image(bundle.to_bytes()),bundle)
+        self.assertIn('CALL',bundle.disassemble())
+        raw=bundle.to_bytes()
+        for index,code in enumerate(codes):
+            offset,length=struct.unpack_from('<HH',raw,20+index*8)
+            self.assertEqual(raw[12+offset:12+offset+length],code.co_code)
+
+    def test_call_bundle_rejects_dynamic_binding_unsupported_calls_and_bad_directory(self):
+        sources=[CALL_SOURCE+'\nadd = entry\n', CALL_SOURCE+'\nprint("must not execute")\n',
+                 'def add(a,b): return a+b\ndef entry(a,b): return add(a)',
+                 'def entry(a,b): return abs(a)',
+                 'def add[T](a,b): return a+b\ndef entry(a,b): return add(a,b)',
+                 'def add(a,b=1): return a+b\ndef entry(a,b): return add(a,b)']
+        for source in sources:
+            with self.subTest(source=source),patch('builtins.print') as output:
+                with self.assertRaises(ValueError):compile_module(source)
+                output.assert_not_called()
+        image=compile_module(CALL_SOURCE).to_bytes()
+        variants=[]
+        for index,value in [(12,5),(13,4),(14,1),(15,16),(16,1),(20,0),(22,255),(24,7)]:
+            raw=bytearray(image);raw[index]=value;variants.append(raw)
+        variants += [image[:-1],image+b'\0'*8]
+        for raw in variants:
+            with self.subTest(raw=bytes(raw).hex()),self.assertRaises(ValueError):load_image(raw)
+
     def test_code_is_exact_cpython_output_with_caches(self):
         module = compile(SOURCE, "add.py", "exec", dont_inherit=True, optimize=0)
         code = next(value for value in module.co_consts if isinstance(value, types.CodeType))
@@ -133,6 +167,111 @@ class NativeSystemTests(unittest.TestCase):
             self.assertEqual(outputs,[a+b],(a,b))
             self.assertEqual(done[:2],(0,4))
 
+    def test_real_call_repeated_arguments_one_upload(self):
+        bundle=compile_function(CALL_SOURCE,'entry')
+        pairs=[(20,22),(-7,12),(125,126),(-(1<<31),0),((1<<31)-1,0),(0,0)]
+        rng=random.Random(523144)
+        pairs += [(rng.randrange(-10000,10000),rng.randrange(-10000,10000)) for _ in range(20)]
+        actions=self.command(UPLOAD,1,bundle.to_bytes())
+        for seq,(a,b) in enumerate(pairs,2):
+            actions+=self.command(RUN,seq,struct.pack('<Iii',1000,a,b))
+        frames,_=self.simulate(actions)
+        for seq,(a,b) in enumerate(pairs,2):
+            self.reply(frames,seq,RUN)
+            values,done=self.completion(frames,seq)
+            self.assertEqual(values,[a+b])
+            self.assertEqual(done[:2],(0,9))
+
+    def test_nested_calls_preserve_caller_operands_and_argument_order(self):
+        source='''
+def first(a,b): return a
+def second(a,b): return b
+def add(a,b): return a+b
+def entry(a,b): return a + add(first(b,a),second(a,b)) + b
+'''
+        namespace={};exec(source,namespace)
+        bundle=compile_module(source)
+        actions=self.command(UPLOAD,1,bundle.to_bytes())
+        pairs=[(8,3),(-7,12),(125,126)]
+        for seq,(a,b) in enumerate(pairs,2):
+            actions+=self.command(RUN,seq,struct.pack('<Iii',1000,a,b))
+        frames,_=self.simulate(actions)
+        for seq,(a,b) in enumerate(pairs,2):
+            values,done=self.completion(frames,seq)
+            self.assertEqual(values,[namespace['entry'](a,b)])
+            self.assertEqual(done[0],0)
+
+    def test_four_active_frames_return_correctly(self):
+        source='''
+def bottom(a,b): return a+b
+def third(a,b): return bottom(b,a)+a
+def second(a,b): return third(a,b)+b
+def entry(a,b): return second(a,b)+a
+'''
+        namespace={};exec(source,namespace)
+        actions=self.command(UPLOAD,1,compile_module(source).to_bytes())
+        actions+=self.command(RUN,2,struct.pack('<Iii',1000,8,3))
+        frames,_=self.simulate(actions)
+        values,done=self.completion(frames,2)
+        self.assertEqual(values,[namespace['entry'](8,3)])
+        self.assertEqual(done[0],0)
+
+    def test_recursive_frame_overflow_budget_overflow_and_recovery(self):
+        recursive=compile_module('def entry(a,b): return entry(a,b)')
+        actions=self.command(UPLOAD,1,recursive.to_bytes())
+        actions+=self.command(RUN,2,struct.pack('<Iii',1000,1,2))
+        actions+=self.command(RUN,3,struct.pack('<Iii',4,1,2))
+        actions+=self.command(RESET,4)
+        actions+=self.command(UPLOAD,5,compile_module(CALL_SOURCE).to_bytes())
+        actions+=self.command(RUN,6,struct.pack('<Iii',1000,(1<<31)-1,1))
+        actions+=self.command(RUN,7,struct.pack('<Iii',1000,20,22))
+        frames,_=self.simulate(actions)
+        for seq,status in [(2,5),(3,7),(6,1)]:
+            values,done=self.completion(frames,seq)
+            self.assertEqual((values,done[0]),([],status))
+        self.assertEqual(self.completion(frames,7)[0],[42])
+
+    def test_device_validates_bundle_bounds_before_fetch_and_call(self):
+        image=compile_module(CALL_SOURCE).to_bytes()
+        cases=[]
+        for index,value in [(12,5),(13,4),(14,1),(15,16),(16,1),(20,0),(22,255)]:
+            raw=bytearray(image);raw[index]=value;cases.append(raw)
+        actions=[]
+        for index,raw in enumerate(cases):
+            actions+=self.command(UPLOAD,index*2+1,raw)
+            actions+=self.command(RUN,index*2+2,struct.pack('<Iii',1000,20,22))
+        frames,_=self.simulate(actions)
+        for index in range(len(cases)):
+            values,done=self.completion(frames,index*2+2)
+            self.assertEqual(values,[])
+            self.assertEqual(done[0],8)
+
+    def test_device_rejects_unsupported_call_forms_and_global_targets(self):
+        image=compile_module(CALL_SOURCE).to_bytes()
+        entry_start=12+struct.unpack_from('<H',image,28)[0]
+        cases=[]
+        for offset,value,status in [(entry_start+15,1,2),(entry_start+3,0,2),(32,7,3)]:
+            raw=bytearray(image);raw[offset]=value;cases.append((raw,status))
+        actions=[]
+        for index,(raw,_) in enumerate(cases):
+            actions+=self.command(UPLOAD,index*2+1,raw)
+            actions+=self.command(RUN,index*2+2,struct.pack('<Iii',1000,20,22))
+        frames,_=self.simulate(actions)
+        for index,(_,status) in enumerate(cases):
+            values,done=self.completion(frames,index*2+2)
+            self.assertEqual((values,done[0]),([],status))
+
+    def test_bundle_and_single_function_images_replace_each_other(self):
+        actions=[]
+        for index,image in enumerate([compile_module(CALL_SOURCE),compile_function(SOURCE),compile_module(CALL_SOURCE)]):
+            actions+=self.command(UPLOAD,index*2+1,image.to_bytes())
+            actions+=self.command(RUN,index*2+2,struct.pack('<Iii',1000,20,22))
+        frames,_=self.simulate(actions)
+        for index in range(3):
+            values,done=self.completion(frames,index*2+2)
+            self.assertEqual(values,[42])
+            self.assertEqual(done[:2],(0,4 if index==1 else 9))
+
     def test_decoder_executes_locals_not_a_hardwired_adder(self):
         actions=[]
         functions=[('return a',8),('return b',3),('return a+a',16),('return b+b',6),('return (a+b)+a',19)]
@@ -198,16 +337,17 @@ class NativeSystemTests(unittest.TestCase):
             self.assertEqual(result['image_valid'],0)
 
     def test_native_reset_aborts_return_under_backpressure(self):
-        image=compile_function(SOURCE).to_bytes()
-        actions=self.command(UPLOAD,1,image)
-        actions += [('ready',0)] + self.command(RUN,2,struct.pack('<Iii',100,20,22))
-        actions += self.command(RESET,3) + [('assert_idle',0),('ready',1),('wait',2000)]
-        actions += self.command(RUN,4,struct.pack('<Iii',100,20,22))
-        frames,result=self.simulate(actions)
-        self.reply(frames,3,RESET)
-        self.reply(frames,4,RUN,7)
-        self.assertFalse(any(f.kind==OUTPUT for f in frames))
-        self.assertEqual(result['busy'],0)
+        for image in [compile_function(SOURCE).to_bytes(),compile_module(CALL_SOURCE).to_bytes()]:
+            with self.subTest(magic=image[:4]):
+                actions=self.command(UPLOAD,1,image)
+                actions += [('ready',0)] + self.command(RUN,2,struct.pack('<Iii',100,20,22))
+                actions += self.command(RESET,3) + [('assert_idle',0),('ready',1),('wait',2000)]
+                actions += self.command(RUN,4,struct.pack('<Iii',100,20,22))
+                frames,result=self.simulate(actions)
+                self.reply(frames,3,RESET)
+                self.reply(frames,4,RUN,7)
+                self.assertFalse(any(f.kind==OUTPUT for f in frames))
+                self.assertEqual(result['busy'],0)
 
     def test_maximum_code_and_shorter_replacement(self):
         # Last native instruction lives in the last memory line; fill the
@@ -231,6 +371,16 @@ class NativeBoardTests(unittest.TestCase):
         commands=[(UPLOAD,image),(RUN,struct.pack('<Iii',100,20,22)),
                   (RUN,struct.pack('<Iii',100,-7,12)),
                   (RUN,struct.pack('<Iii',100,0x7d,0x7e))]
+        self.check_uart(commands,[42,5,251],[4,4,4])
+
+    def test_real_call_and_nested_returns_through_uart_pins(self):
+        image=compile_module(CALL_SOURCE).to_bytes()
+        commands=[(UPLOAD,image),(RUN,struct.pack('<Iii',1000,20,22)),
+                  (RUN,struct.pack('<Iii',1000,-7,12)),
+                  (RUN,struct.pack('<Iii',1000,125,126))]
+        self.check_uart(commands,[42,5,251],[9,9,9])
+
+    def check_uart(self,commands,expected,counts):
         stimulus=[]
         for seq,(kind,payload) in enumerate(commands,1):
             stimulus += [f"send(8'h{byte:02x});" for byte in encode_frame(Frame(kind,seq,payload))]
@@ -279,6 +429,6 @@ endmodule
         data=bytes(int(line.split()[1],16) for line in result.stdout.splitlines() if line.startswith('BYTE '))
         decoder=Decoder();frames=decoder.feed(data)
         self.assertEqual(decoder.errors,0)
-        self.assertEqual([struct.unpack('<i',f.payload)[0] for f in frames if f.kind==OUTPUT],[42,5,251])
+        self.assertEqual([struct.unpack('<i',f.payload)[0] for f in frames if f.kind==OUTPUT],expected)
         completed=[struct.unpack('<BQQ',f.payload)[:2] for f in frames if f.kind==DONE]
-        self.assertEqual(completed,[(0,4)]*3)
+        self.assertEqual(completed,[(0,count) for count in counts])
