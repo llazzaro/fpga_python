@@ -174,3 +174,27 @@ NAS. The ISE Linux installer, `Xilinx_ISE_DS_Lin_14.7_1015_1.tar`, is listed as
 6.09 GB on AMD's official download page. Its download currently awaits the
 user's AMD account sign-in in Chrome. ISE is not installed, and the heartbeat
 build remains blocked by missing `xst`.
+
+### ISE installer downloaded and prepared
+
+After AMD account sign-in and address verification, the Linux installer was
+downloaded directly from the user's signed AMD link. The complete archive is
+stored in the NAS download directory, with size 6,538,618,880 bytes and SHA256
+`cee0b046c1bbcfafcae59a96c7596c55c5477628c39bafefff8992cb8d33adaa`.
+This is the recorded local digest; it has not been compared with a separately
+published AMD digest. The signed URL is not stored in the repository.
+
+All 391 archive entries were extracted under the Linux volume's `installer/`
+directory. The setup binary requires `libncurses.so.5`, which is absent from the
+host. Official Ubuntu packages `libncurses5` and `libtinfo5`, version
+`6.3-2ubuntu0.3`, were extracted privately into `compat/`; system libraries were
+not replaced. With that private library path, installer help and generation of
+a sample batch configuration both succeeded.
+
+The prepared `ise-webpack.batch` selects the free ISE WebPACK edition, the
+volume's `Xilinx/` destination, and no cable-driver installation because Adept
+already handles programming. Run the batch installer with an interactive
+terminal: it still presents license prompts, and closed standard input causes
+repeated prompts. Installation is currently paused before Xilinx EULA
+acceptance, awaiting the user's decision. No ISE tools or bitstreams have been
+installed or generated yet.
