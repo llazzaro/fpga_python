@@ -6,6 +6,14 @@ Native milestone achieved: execute the genuine CPython 3.14.4 bytecode of
 format as the direction for new Python compatibility work. The existing custom
 VM remains a regression reference. See [the native bytecode plan and contract](docs/cpython.md).
 
+Open architecture work: [native Python extensions](docs/native-extension-gap.md)
+are not supported. Pydantic's Rust extension and its Python object/runtime needs
+must be addressed before claiming Pydantic or FastAPI compatibility entirely on
+Atlys. This does not block the next small bytecode milestone: genuine CPython
+`CALL` between Python functions, with bounded call frames, arguments, return
+values and regression tests. Completing that milestone will not close the
+native-extension problem.
+
 Build a small processor that executes a restricted Python program from instruction memory on the available Digilent Atlys board. The first demonstration runs a loop, computes the sum of 1 through 10, and prints `55`. Start with a software reference model and RTL simulation, then run the same program on the Atlys.
 
 This follows the hardware interpreter direction in [the research](RESEARCH.md). Success means correct execution and loading a second program without rebuilding the FPGA bitstream. Performance optimization comes after this works.

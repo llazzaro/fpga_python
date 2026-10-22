@@ -5,6 +5,14 @@ host uses `compile()` to obtain a code object and copies `co_code` unchanged.
 It never calls the function or computes its result. This path does not lower
 the Python AST into the earlier custom instruction set.
 
+## Open architectural problem: native extensions
+
+[The native-extension gap](native-extension-gap.md) tracks the missing native
+execution path and Python runtime interface needed by packages such as
+Pydantic. It remains unresolved. Small bytecode features, beginning with genuine
+Python-to-Python `CALL` and call frames, can proceed independently; they must not
+be presented as support for compiled extensions or Pydantic.
+
 ## First function and commands
 
 ```python

@@ -28,6 +28,12 @@ See [the native CPython guide](docs/cpython.md) for the separate bitstream,
 hardware commands, supported integer domain and regression coverage. The
 earlier custom VM below remains a tested reference and uses different images.
 
+The [native-extension architectural problem](docs/native-extension-gap.md)
+remains open: compiled packages such as `pydantic-core` need a native execution
+path and Python runtime interfaces. Small bytecode features such as
+Python-to-Python calls can proceed independently. Pydantic and FastAPI are not
+currently supported.
+
 ## Run the legacy software demo
 
 Use Python 3.14. The tested local version is 3.14.4. From the repository root:
