@@ -30,8 +30,49 @@ def main(argv=None) -> int:
     hardware.add_argument("--budget", type=int, default=100_000)
     hardware.add_argument("--timeout", type=float, default=10.0)
     hardware.add_argument("--json", action="store_true")
+    native_compile = commands.add_parser("cpython-compile", help="export unchanged CPython 3.14.4 function bytecode")
+    native_compile.add_argument("source", type=Path)
+    native_compile.add_argument("--function", default="add")
+    native_compile.add_argument("-o", "--output", type=Path, required=True)
+    native_dis = commands.add_parser("cpython-disassemble", help="inspect native CP14 bytecode and caches")
+    native_dis.add_argument("image", type=Path)
+    native_hw = commands.add_parser("cpython-hardware", help="call a two-integer function on the native CPython core")
+    native_hw.add_argument("input", type=Path)
+    native_hw.add_argument("--image", action="store_true")
+    native_hw.add_argument("--function", default="add")
+    native_hw.add_argument("--a", type=int, required=True)
+    native_hw.add_argument("--b", type=int, required=True)
+    native_hw.add_argument("--port", required=True)
+    native_hw.add_argument("--budget", type=int, default=100_000)
+    native_hw.add_argument("--timeout", type=float, default=10.0)
+    native_hw.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.command.startswith("cpython-"):
+            from .cpython import CPythonImage, compile_function
+            if args.command == "cpython-compile":
+                image = compile_function(args.source.read_text(), args.function, str(args.source))
+                args.output.write_bytes(image.to_bytes())
+                return 0
+            if args.command == "cpython-disassemble":
+                print(CPythonImage.from_bytes(args.image.read_bytes()).disassemble())
+                return 0
+            from .transport import run_cpython_on_port
+            image = (CPythonImage.from_bytes(args.input.read_bytes()) if args.image else
+                     compile_function(args.input.read_text(), args.function, str(args.input)))
+            result = run_cpython_on_port(args.port, image.to_bytes(), args.a, args.b,
+                                         args.budget, args.timeout)
+            if args.json:
+                print(json.dumps({"outputs": result.outputs, "status": result.status.name,
+                                  "instructions": result.instructions, "cycles": result.cycles,
+                                  "bytecode": "CPython 3.14.4", "code_hex": image.code.hex()}))
+            else:
+                for value in result.outputs:
+                    print(value)
+            if result.status != Status.HALTED:
+                print(f"VM fault: {result.status.name}", file=sys.stderr)
+                return 1
+            return 0
         if args.command == "compile":
             program = compile_source(args.source.read_text(), str(args.source))
             args.output.write_bytes(program.to_bytes())
@@ -61,6 +102,6 @@ def main(argv=None) -> int:
             print(f"VM fault: {result.status.name}", file=sys.stderr)
             return 1
         return 0
-    except (ValueError, OSError, TimeoutError) as exc:
+    except (ValueError, OSError, TimeoutError, SyntaxError) as exc:
         print(str(exc), file=sys.stderr)
         return 1

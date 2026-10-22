@@ -1,4 +1,7 @@
-# Python subset and bytecode version 1
+# Legacy Python subset and custom bytecode version 1
+
+New direct CPython execution uses unchanged native bytecode described in
+[cpython.md](cpython.md). This file records the original FPVM format.
 
 This contract defines the compiler, software VM, and hardware VM behavior. It implements the restricted source language in MVP_PLAN.md, not CPython bytecode.
 

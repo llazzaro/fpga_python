@@ -1,4 +1,10 @@
+#ifdef CPYTHON_CORE
+#include "Vcpython_system.h"
+using SystemTop = Vcpython_system;
+#else
 #include "Vfpga_system.h"
+using SystemTop = Vfpga_system;
+#endif
 #include "verilated.h"
 #include <cstdint>
 #include <fstream>
@@ -11,7 +17,7 @@
 
 class Simulation {
 public:
-    Vfpga_system top;
+    SystemTop top;
     uint64_t cycles = 0;
     std::vector<unsigned> transmitted;
     bool held = false;

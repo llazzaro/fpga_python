@@ -1,5 +1,6 @@
 // Stop-and-wait framed byte transport. UART physical layer is external.
-module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
+module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
+                       parameter integer CPYTHON = 0)(
     input wire clk, reset,
     input wire [7:0] rx_data,
     input wire rx_valid, rx_error,
@@ -12,6 +13,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
     output wire [31:0] load_opcode, load_operand,
     output reg [8:0] program_length,
     output reg [31:0] instruction_budget,
+    output reg [31:0] vm_arg0, vm_arg1,
     input wire vm_busy, vm_done,
     input wire [3:0] vm_status,
     input wire [31:0] instruction_count, cycle_count,
@@ -46,6 +48,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
     reg [5:0] packet_length, packet_total, tx_index, crc_index;
     reg [31:0] tx_crc;
     reg [8:0] upload_index, upload_count;
+    reg [8:0] upload_length;
     reg [15:0] command_seq, run_seq;
     reg run_active;
     reg [7:0] last_status;
@@ -219,6 +222,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         if (reset) begin
             state <= IDLE; vm_reset <= 0; vm_start <= 0; consume_frame <= 0;
             program_length <= 0; instruction_budget <= 0; image_valid <= 0;
+            vm_arg0 <= 0; vm_arg1 <= 0; upload_length <= 0;
             packet_length <= 0; packet_total <= 0; tx_index <= 0; crc_index <= 0;
             tx_crc <= 0; upload_index <= 0; upload_count <= 0;
             command_seq <= 0; run_seq <= 0; run_active <= 0;
@@ -258,23 +262,33 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
                             end
                             8'd2: begin
                                 if (frame_busy_upload || vm_busy || run_active) reply(8'd2,incoming_seq,8'd6);
-                                else if (incoming_length < 16'd20 || frame_word(5'd6) != 32'h4d565046 ||
+                                else if (CPYTHON == 0 && (incoming_length < 16'd20 || frame_word(5'd6) != 32'h4d565046 ||
                                          frame_word(5'd10) != 32'd1 || frame_word(5'd14) < 32'd1 ||
                                          frame_word(5'd14) > 32'd256 ||
-                                         {16'd0,incoming_length} != 32'd12 + (frame_word(5'd14) << 3))
+                                         {16'd0,incoming_length} != 32'd12 + (frame_word(5'd14) << 3)))
+                                    reply(8'd2,incoming_seq,8'd8);
+                                else if (CPYTHON != 0 && (incoming_length < 16'd20 || frame_word(5'd6) != 32'h34315043 ||
+                                         frame_word(5'd10) != 32'h00030e04 || frame_word(5'd14) < 32'd2 ||
+                                         frame_word(5'd14) > 32'd256 || frame[14][0] ||
+                                         {16'd0,incoming_length} != 32'd12 + ((frame_word(5'd14) + 32'd7) & 32'hfffffff8)))
                                     reply(8'd2,incoming_seq,8'd8);
                                 else begin
                                     consume_frame <= 0;
-                                    upload_count <= {frame[15][0],frame[14]};
+                                    upload_count <= (CPYTHON != 0) ? (({frame[15][0],frame[14]} + 9'd7) >> 3)
+                                                            : {frame[15][0],frame[14]};
+                                    upload_length <= {frame[15][0],frame[14]};
                                     upload_index <= 0; state <= UPLOAD_READ;
                                 end
                             end
                             8'd3: begin
-                                if (incoming_length != 16'd4) reply(8'd3,incoming_seq,8'd4);
+                                if (incoming_length != ((CPYTHON != 0) ? 16'd12 : 16'd4)) reply(8'd3,incoming_seq,8'd4);
                                 else if (vm_busy || run_active) reply(8'd3,incoming_seq,8'd6);
                                 else if (!image_valid) reply(8'd3,incoming_seq,8'd7);
                                 else begin
                                     instruction_budget <= frame_word(5'd6); vm_start <= 1;
+                                    if (CPYTHON != 0) begin
+                                        vm_arg0 <= frame_word(5'd10); vm_arg1 <= frame_word(5'd14);
+                                    end
                                     run_active <= 1; run_seq <= incoming_seq;
                                     last_status <= 8'hff; last_instructions <= 0; last_cycles <= 0;
                                     reply(8'd3,incoming_seq,8'd0);
@@ -307,7 +321,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
                 UPLOAD_READ: state <= UPLOAD;
                 UPLOAD: begin
                     if (upload_index + 9'd1 == upload_count) begin
-                        image_valid <= 1; program_length <= upload_count;
+                        image_valid <= 1; program_length <= upload_length;
                         consume_frame <= 1; last_status <= 8'hff;
                         last_instructions <= 0; last_cycles <= 0;
                         reply(8'd2,command_seq,8'd0);

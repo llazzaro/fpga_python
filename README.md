@@ -4,7 +4,24 @@ A small Python compiler and bytecode processor targeting the Digilent Atlys Spar
 
 The first program computes the sum of 1 through 10 and outputs `55`. A second program outputs `15`. Both execute loops in the VM; their results are not computed by the compiler.
 
-## Run the software demo
+## Direct CPython bytecode
+
+The next implementation executes **real CPython 3.14.4 instructions** for
+[`add(a, b)`](examples/add.py). The host copies `co_code` unchanged, including
+inline caches; it supplies integer arguments at runtime and displays the
+FPGA's returned value. It does not translate this function into custom opcodes.
+
+```sh
+.venv/bin/fpga-python cpython-compile examples/add.py -o build/add.cp14
+.venv/bin/fpga-python cpython-disassemble build/add.cp14
+.venv/bin/python -m sim.run_cpython examples/add.py --a 20 --b 22
+```
+
+See [the native CPython guide](docs/cpython.md) for the separate bitstream,
+hardware commands, supported integer domain and regression coverage. The
+earlier custom VM below remains a tested reference and uses different images.
+
+## Run the legacy software demo
 
 Use Python 3.14. The tested local version is 3.14.4. From the repository root:
 
@@ -20,7 +37,7 @@ python3 -m venv .venv
 
 Expected example outputs are `55` and `15`. The JSON software result includes status, stopping program counter, and executed instruction count. The generated fixtures include binary images, disassembly, and expected results for all shared scenarios.
 
-## Run the RTL demo
+## Run the legacy RTL demo
 
 Install Verilator, a C++ compiler, and Make. Icarus Verilog is also required for the UART tests. Local verification uses Verilator 5.032 and Icarus Verilog 12.0.
 

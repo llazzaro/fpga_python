@@ -2,7 +2,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 design=${1:-heartbeat}
-case "$design" in heartbeat|uart_echo|vm) ;; *) echo 'usage: build.sh [heartbeat|uart_echo|vm]' >&2; exit 2;; esac
+case "$design" in heartbeat|uart_echo|vm|cpython) ;; *) echo 'usage: build.sh [heartbeat|uart_echo|vm|cpython]' >&2; exit 2;; esac
 for tool in xst ngdbuild map par trce bitgen; do
     command -v "$tool" >/dev/null || { echo "Missing $tool; source ISE 14.7 settings64.sh first." >&2; exit 1; }
 done
@@ -17,12 +17,15 @@ top="atlys_$design"
 rm -f "$top.bit" timing.twr
 cat "$root/boards/atlys/revc_common.ucf" > design.ucf
 printf 'verilog work "%s"\n' "$root/boards/atlys/reset_conditioner.v" "$root/boards/atlys/$top.v" > design.prj
-if [[ "$design" == uart_echo || "$design" == vm ]]; then
+if [[ "$design" == uart_echo || "$design" == vm || "$design" == cpython ]]; then
     cat "$root/boards/atlys/revc_uart.ucf" >> design.ucf
     printf 'verilog work "%s"\n' "$root/rtl/uart_rx.v" "$root/rtl/uart_tx.v" >> design.prj
 fi
 if [[ "$design" == vm ]]; then
     printf 'verilog work "%s"\n' "$root/rtl/fpga_vm.v" "$root/rtl/serial_loader.v" "$root/rtl/fpga_system.v" >> design.prj
+fi
+if [[ "$design" == cpython ]]; then
+    printf 'verilog work "%s"\n' "$root/rtl/cpython_vm.v" "$root/rtl/serial_loader.v" "$root/rtl/cpython_system.v" >> design.prj
 fi
 cat > design.xst <<EOF
 run

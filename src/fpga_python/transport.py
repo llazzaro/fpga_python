@@ -153,7 +153,10 @@ class Session:
             raise ValueError("budget must fit unsigned 32 bits")
         self.command(RESET)
         self.command(UPLOAD, image)
-        sequence = self._send(RUN, struct.pack("<I", budget))
+        return self._run(struct.pack("<I", budget))
+
+    def _run(self, payload):
+        sequence = self._send(RUN, payload)
         deadline = time.monotonic() + self.timeout
         self._ack(RUN, sequence, deadline)
         outputs = []
@@ -170,6 +173,46 @@ class Session:
                 return HardwareResult(tuple(outputs), status, instructions, cycles)
             else:
                 raise ProtocolError("unexpected execution response")
+
+
+class CPythonSession(Session):
+    """Native CP14 bitstream client; arguments travel in RUN, never in code."""
+
+    def upload(self, image: bytes):
+        from .cpython import CPythonImage
+        CPythonImage.from_bytes(image)
+        self.command(UPLOAD, image)
+
+    def call(self, a: int, b: int, budget: int = 100_000):
+        from .cpython import integer_argument, require_version
+        require_version()
+        integer_argument(a)
+        integer_argument(b)
+        if type(budget) is not int or not 0 <= budget <= 0xFFFFFFFF:
+            raise ValueError("budget must fit unsigned 32 bits")
+        return self._run(struct.pack("<Iii", budget, a, b))
+
+
+def run_cpython_on_port(device, image, a, b, budget=100_000, timeout=10.0):
+    from .cpython import CPythonImage, integer_argument
+    CPythonImage.from_bytes(image)
+    integer_argument(a)
+    integer_argument(b)
+    if type(budget) is not int or not 0 <= budget <= 0xFFFFFFFF:
+        raise ValueError("budget must fit unsigned 32 bits")
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be finite and positive")
+    try:
+        import serial
+    except ImportError as exc:
+        raise ProtocolError("install serial support with: pip install '.[serial]'") from exc
+    with serial.Serial(device, baudrate=115200, timeout=min(0.1, timeout),
+                       write_timeout=timeout, xonxoff=False, rtscts=False,
+                       dsrdtr=False) as port:
+        session = CPythonSession(port, timeout)
+        session.command(RESET)
+        session.upload(image)
+        return session.call(a, b, budget)
 
 
 def run_on_port(device: str, image: bytes, budget=100_000, timeout=10.0) -> HardwareResult:

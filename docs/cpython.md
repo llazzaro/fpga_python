@@ -1,0 +1,132 @@
+# Direct CPython bytecode on Atlys
+
+This path exports and executes actual **CPython 3.14.4** function bytecode. The
+host uses `compile()` to obtain a code object and copies `co_code` unchanged.
+It never calls the function or computes its result. This path does not lower
+the Python AST into the earlier custom instruction set.
+
+## First function and commands
+
+```python
+def add(a, b):
+    return a + b
+```
+
+Use CPython 3.14.4 exactly, with the editable project installed. Export and
+inspect the code, then exercise the native RTL simulation:
+
+```sh
+.venv/bin/fpga-python cpython-compile examples/add.py -o build/add.cp14
+.venv/bin/fpga-python cpython-disassemble build/add.cp14
+.venv/bin/python -m sim.run_cpython examples/add.py --a 20 --b 22
+.venv/bin/python -m sim.run_cpython examples/add.py --a -7 --b 12
+```
+
+The exact native byte sequence for this function is:
+
+```text
+80 00 57 01 2c 00 00 00 00 00 00 00 00 00 00 00 23 00
+```
+
+| Byte offset | Actual CPython operation |
+| ---: | --- |
+| 0 | `RESUME 0` |
+| 2 | `LOAD_FAST_BORROW_LOAD_FAST_BORROW 1` (locals 0 and 1) |
+| 4 | `BINARY_OP 0` (addition) |
+| 6 through 14 | Five inline `CACHE` code units |
+| 16 | `RETURN_VALUE` |
+
+`BINARY_OP` advances over its five cache entries, as defined by CPython; those
+entries are neither removed nor counted as executable instructions. Four
+instructions execute for each successful call of this function. Opcode values
+and cache layout come from CPython's pinned
+[opcode definitions](https://github.com/python/cpython/blob/v3.14.4/Include/opcode_ids.h)
+and [instruction semantics](https://github.com/python/cpython/blob/v3.14.4/Python/bytecodes.c).
+CPython [does not promise bytecode compatibility between releases](https://docs.python.org/3.14/library/dis.html).
+
+## Runtime contract
+
+The initial domain is two positional signed 32-bit integer arguments, two local
+slots and a four-entry integer stack. The host rejects non-integer arguments,
+booleans and out-of-range values. Addition overflow returns `OVERFLOW`, without
+wrapping. This is an explicitly bounded integer execution subset, not CPython's
+arbitrary-precision object runtime.
+
+Supported native instructions are `RESUME 0`, `NOP`, `LOAD_FAST`,
+`LOAD_FAST_BORROW`, the two fused local-load variants, `BINARY_OP 0` and
+`RETURN_VALUE`. Export rejects unsupported operations, local slots, closures,
+generators/coroutines, malformed cache layout and invalid stack use. The FPGA
+independently checks opcode, local index, stack bounds, code bounds, arithmetic
+overflow and instruction budget. General Python objects, constants, imports,
+calls, loops, heap allocation and FastAPI are future work.
+
+`cpython_vm.v` is an FPGA bytecode processor; no MicroBlaze or CPU running the
+CPython C interpreter is involved. The host validates and packages bytecode,
+uploads it and displays the FPGA's returned integer.
+
+## Transport and hardware
+
+The existing framed UART/CRC protocol is reused, with a separate native
+bitstream. Its UPLOAD payload is a transport envelope:
+
+```text
+<4sII little endian>: "CP14", 0x00030e04, length of co_code in bytes
+exact co_code bytes
+zero alignment padding to an eight-byte boundary
+```
+
+The envelope contains no replacement opcodes or precomputed answer. Raw native
+code is limited to 256 bytes. The loader validates the envelope and CRC, stages
+the bytes in block RAM, and commits only a complete upload. `program_length`
+means native code bytes for this bitstream. RUN carries `<Iii`: instruction
+budget, argument `a`, argument `b`. Arguments are captured independently on
+every call, so `CPythonSession.upload()` once followed by multiple `.call()`
+operations uses the same code. OUTPUT carries the returned integer; DONE carries
+the existing status/instruction/cycle fields. RESET invalidates the uploaded
+image. Failed recognized uploads also invalidate stale code.
+
+Build with the [ISE setup](atlys.md), checking the physical part selection:
+
+```sh
+ATLYS_PART=xc6slx45-2-csg324 bash boards/atlys/build.sh cpython
+djtgcfg init -d Atlys
+djtgcfg prog -d Atlys -i 0 -f build/atlys/cpython/atlys_cpython.bit
+```
+
+Connect J17 UART after programming. Keep external power on if moving a single
+USB cable from Adept to J17. The native bitstream uses the same clock, UART pins
+and LED meanings as the earlier VM design. Invoke:
+
+```sh
+.venv/bin/fpga-python cpython-hardware examples/add.py --a 20 --b 22 --port /dev/ttyUSB0 --json
+.venv/bin/fpga-python cpython-hardware examples/add.py --a -7 --b 12 --port /dev/ttyUSB0 --json
+```
+
+Expected outputs are `42` and `5`. The earlier `hardware` command and FPVM image
+format belong to the legacy custom VM bitstream and are rejected by this native
+bitstream. The CP14 format is not a Python `.pyc` file.
+
+## Regression coverage
+
+```sh
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+The native tests compare exported bytes with a freshly compiled CPython code
+object, include the inline caches and prove export never executes module code.
+RTL tests use 37 argument pairs with a single unchanged upload; separate
+functions return `a`, `b`, `a+a`, `b+b` and `(a+b)+a` to detect an implementation
+that only hardwires an adder. They cover signed boundaries, overflow, budget
+exhaustion, malformed native code, wrong image/run formats, corrupt/partial
+upload invalidation, reset under output backpressure and maximum-length code
+replacement. A Verilog-2001 UART-pin test exercises three runtime calls. Existing
+custom-VM regressions remain part of the suite because the loader and transport
+are shared. CI pins its Python image to 3.14.4.
+
+Initial validation on 22 October 2026 passed all 78 tests and strict full-top
+Verilator lint. ISE 14.7 generated the native bitstream for
+`xc6slx45-2-csg324`: 3066 LUTs (11%), 1612 registers (2%), four RAMB8BWERs,
+zero timing errors, and a 9.624 ns minimum period against the 10 ns constraint.
+Bitgen reported no DRC errors and the RAMB8 initialization warning already
+discussed in the Atlys guide; code and staging data are written before use.
+Physical native-bytecode execution is the next verification step.
