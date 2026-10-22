@@ -126,3 +126,18 @@ binary echo transcript, and reset/reconnect behavior when the board is available
 Then integrate the loader/core and capture both program outputs without changing
 the FPGA configuration. Do not close issues requiring those measurements until
 the evidence exists.
+
+### Connection check on 22 October 2026
+
+The host enumerated `1443:0007 Digilent Development board JTAG` on USB after the
+board was connected. This establishes visibility of the USB programming
+interface; the FPGA JTAG chain, physical PCB revision, and device marking have
+not yet been verified. No USB-UART serial device was visible during this check.
+
+`bash boards/atlys/build.sh heartbeat` stopped at the preflight check with
+`Missing xst; source ISE 14.7 settings64.sh first.` No ISE or Adept installation
+was found in the checked host locations. Downloads of the official Adept
+packages returned HTTP 403, and an attempt through Chrome was blocked by the
+browser. No programming utility was installed and no FPGA programming or flash
+write was attempted. Resume with ISE and Adept available, confirm the board
+marking and constraints, and complete the physical checks in issue #14.
