@@ -141,3 +141,36 @@ packages returned HTTP 403, and an attempt through Chrome was blocked by the
 browser. No programming utility was installed and no FPGA programming or flash
 write was attempted. Resume with ISE and Adept available, confirm the board
 marking and constraints, and complete the physical checks in issue #14.
+
+### Environment preparation and JTAG verification on 22 October 2026
+
+A subsequent browser download through Digilent's reference download pages
+succeeded. Adept runtime 2.30.1 and utilities 2.6.1 were installed on the host.
+`djtgcfg enum` identified the board as Atlys. `djtgcfg init -d Atlys` found one
+XC6SLX45 with JTAG ID `34008093`; `djtgcfg loop -d Atlys -i 0 -c 20` completed
+20 successful ID reads. This verifies communication through the programming
+interface, but does not determine the PCB revision or FPGA speed grade. No FPGA
+bitstream or flash programming has been performed.
+
+The host system disk had about 12 GB free. Toolchain downloads are staged at
+`/home/lcubo/nas/docker/fpga-python-toolchain/downloads` on the NAS, which had
+about 296 GB available. The bare NAS share cannot create Linux symlinks, so a
+dedicated 48 GiB sparse ext4 image was created at
+`/home/lcubo/nas/docker/fpga-python-toolchain/ise-linux.ext4` and mounted at
+`/home/lcubo/.local/share/fpga-python/toolchain`. Native executable files and
+symlinks were verified on that volume. It contains `installer/`, `Xilinx/`, and
+`tmp/`; source its `env.sh` to direct temporary files there.
+
+The toolchain mount is session-only. After reboot, first ensure the NAS share
+is mounted, then remount the existing image without formatting it:
+
+```sh
+sudo mount -o loop /home/lcubo/nas/docker/fpga-python-toolchain/ise-linux.ext4 /home/lcubo/.local/share/fpga-python/toolchain
+source /home/lcubo/.local/share/fpga-python/toolchain/env.sh
+```
+
+Stop toolchain processes and unmount the Linux volume before disconnecting the
+NAS. The ISE Linux installer, `Xilinx_ISE_DS_Lin_14.7_1015_1.tar`, is listed as
+6.09 GB on AMD's official download page. Its download currently awaits the
+user's AMD account sign-in in Chrome. ISE is not installed, and the heartbeat
+build remains blocked by missing `xst`.
