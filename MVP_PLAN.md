@@ -1,7 +1,8 @@
 # FPGA Python MVP plan
 
-Next milestone: execute the genuine CPython 3.14.4 bytecode of `add(a, b)` on
-the FPGA, with runtime integer arguments. This replaces the custom instruction
+Native milestone achieved: execute the genuine CPython 3.14.4 bytecode of
+`add(a, b)` on the FPGA, with runtime integer arguments. Physical tests passed
+37 argument pairs from one unchanged upload. This replaces the custom instruction
 format as the direction for new Python compatibility work. The existing custom
 VM remains a regression reference. See [the native bytecode plan and contract](docs/cpython.md).
 

@@ -1,0 +1,812 @@
+--------------------------------------------------------------------------------
+Release 14.7 Trace  (lin64)
+Copyright (c) 1995-2013 Xilinx, Inc.  All rights reserved.
+
+/home/lcubo/.local/share/fpga-python/toolchain/Xilinx/14.7/ISE_DS/ISE/bin/lin64/unwrapped/trce
+-v 10 -o timing.twr routed.ncd design.pcf
+
+Design file:              routed.ncd
+Physical constraint file: design.pcf
+Device,package,speed:     xc6slx45,csg324,C,-2 (PRODUCTION 1.23 2013-10-13)
+Report level:             verbose report, limited to 10 items per constraint
+
+Environment Variable      Effect 
+--------------------      ------ 
+NONE                      No environment variables were set
+--------------------------------------------------------------------------------
+
+INFO:Timing:3412 - To improve timing, see the Timing Closure User Guide (UG612).
+INFO:Timing:2752 - To get complete path coverage, use the unconstrained paths 
+   option. All paths that are not constrained will be reported in the 
+   unconstrained paths section(s) of the report.
+INFO:Timing:3339 - The clock-to-out numbers in this timing report are based on 
+   a 50 Ohm transmission line loading model.  For the details of this model, 
+   and for more information on accounting for different loading conditions, 
+   please see the device datasheet.
+
+================================================================================
+Timing constraint: TS_clock_100mhz = PERIOD TIMEGRP "clock_100mhz" 10 ns HIGH 
+50%;
+For more information, see Period Analysis in the Timing Closure User Guide (UG612).
+
+ 1661242 paths analyzed, 9570 endpoints analyzed, 0 failing endpoints
+ 0 timing errors detected. (0 setup errors, 0 hold errors, 0 component switching limit errors)
+ Minimum period is   9.624ns.
+--------------------------------------------------------------------------------
+Slack:                  0.376ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/_o26162_31 (FF)
+  Destination:          system/core/_o26162_28 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.572ns (Levels of Logic = 13)
+  Clock Path Skew:      -0.017ns (0.293 - 0.310)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/_o26162_31 to system/core/_o26162_28
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X5Y27.AQ       Tcko                  0.430   system/core/_o26162<31>
+                                                       system/core/_o26162_31
+    SLICE_X3Y20.D4       net (fanout=3)        1.695   system/core/_o26162<31>
+    SLICE_X3Y20.D        Tilo                  0.259   system/core/_o26176<27>
+                                                       system/mux13911
+    SLICE_X2Y20.BX       net (fanout=1)        0.511   system/core/n0287<1>
+    SLICE_X2Y20.COUT     Tbxcy                 0.156   system/core/Madd_sum_cy<3>
+                                                       system/core/Madd_sum_cy<3>
+    SLICE_X2Y21.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<3>
+    SLICE_X2Y21.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<7>
+                                                       system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<11>
+                                                       system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<15>
+                                                       system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.CIN      net (fanout=1)        0.082   system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<19>
+                                                       system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<23>
+                                                       system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<27>
+                                                       system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<31>
+                                                       system/core/Madd_sum_cy<31>
+    SLICE_X2Y28.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<31>
+    SLICE_X2Y28.AMUX     Tcina                 0.220   system/core/sp_1_5
+                                                       system/core/Madd_sum_xor<32>
+    SLICE_X4Y33.B4       net (fanout=3)        1.219   system/core/sum<32>
+    SLICE_X4Y33.BMUX     Topbb                 0.529   system/core/n0389<3>
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_lut
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_cy
+    SLICE_X3Y26.D6       net (fanout=15)       0.981   system/core/Mmux_pc[8]_pc[8]_mux_77_OUT21
+    SLICE_X3Y26.D        Tilo                  0.259   system/core/sp_1_4
+                                                       system/core/Mmux_BUS_001311
+    SLICE_X5Y27.C6       net (fanout=8)        0.817   system/core/BUS_0013
+    SLICE_X5Y27.C        Tilo                  0.259   system/core/_o26162<31>
+                                                       system/core/_n07381
+    SLICE_X5Y20.CE       net (fanout=19)       1.075   system/core/_n0738
+    SLICE_X5Y20.CLK      Tceck                 0.408   system/core/_o26162<28>
+                                                       system/core/_o26162_28
+    -------------------------------------------------  ---------------------------
+    Total                                      9.572ns (3.171ns logic, 6.401ns route)
+                                                       (33.1% logic, 66.9% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.391ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/sp_0_3 (FF)
+  Destination:          system/core/_o26162_28 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.565ns (Levels of Logic = 12)
+  Clock Path Skew:      -0.009ns (0.293 - 0.302)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/sp_0_3 to system/core/_o26162_28
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X3Y23.CQ       Tcko                  0.430   system/core/sp_0_3
+                                                       system/core/sp_0_3
+    SLICE_X3Y20.A1       net (fanout=14)       1.717   system/core/sp_0_3
+    SLICE_X3Y20.A        Tilo                  0.259   system/core/_o26176<27>
+                                                       system/mux15411
+    SLICE_X2Y21.AX       net (fanout=1)        0.486   system/core/n0287<4>
+    SLICE_X2Y21.COUT     Taxcy                 0.248   system/core/Madd_sum_cy<7>
+                                                       system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<11>
+                                                       system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<15>
+                                                       system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.CIN      net (fanout=1)        0.082   system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<19>
+                                                       system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<23>
+                                                       system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<27>
+                                                       system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<31>
+                                                       system/core/Madd_sum_cy<31>
+    SLICE_X2Y28.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<31>
+    SLICE_X2Y28.AMUX     Tcina                 0.220   system/core/sp_1_5
+                                                       system/core/Madd_sum_xor<32>
+    SLICE_X4Y33.B4       net (fanout=3)        1.219   system/core/sum<32>
+    SLICE_X4Y33.BMUX     Topbb                 0.529   system/core/n0389<3>
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_lut
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_cy
+    SLICE_X3Y26.D6       net (fanout=15)       0.981   system/core/Mmux_pc[8]_pc[8]_mux_77_OUT21
+    SLICE_X3Y26.D        Tilo                  0.259   system/core/sp_1_4
+                                                       system/core/Mmux_BUS_001311
+    SLICE_X5Y27.C6       net (fanout=8)        0.817   system/core/BUS_0013
+    SLICE_X5Y27.C        Tilo                  0.259   system/core/_o26162<31>
+                                                       system/core/_n07381
+    SLICE_X5Y20.CE       net (fanout=19)       1.075   system/core/_n0738
+    SLICE_X5Y20.CLK      Tceck                 0.408   system/core/_o26162<28>
+                                                       system/core/_o26162_28
+    -------------------------------------------------  ---------------------------
+    Total                                      9.565ns (3.170ns logic, 6.395ns route)
+                                                       (33.1% logic, 66.9% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.408ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/sp_1_3 (FF)
+  Destination:          system/core/_o26162_28 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.542ns (Levels of Logic = 13)
+  Clock Path Skew:      -0.015ns (0.293 - 0.308)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/sp_1_3 to system/core/_o26162_28
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X3Y26.CQ       Tcko                  0.430   system/core/sp_1_4
+                                                       system/core/sp_1_3
+    SLICE_X1Y19.C6       net (fanout=14)       1.538   system/core/sp_1_3
+    SLICE_X1Y19.C        Tilo                  0.259   system/core/_o26155<31>
+                                                       system/mux15311
+    SLICE_X2Y20.DX       net (fanout=1)        0.685   system/core/n0287<3>
+    SLICE_X2Y20.COUT     Tdxcy                 0.109   system/core/Madd_sum_cy<3>
+                                                       system/core/Madd_sum_cy<3>
+    SLICE_X2Y21.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<3>
+    SLICE_X2Y21.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<7>
+                                                       system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<11>
+                                                       system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<15>
+                                                       system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.CIN      net (fanout=1)        0.082   system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<19>
+                                                       system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<23>
+                                                       system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<27>
+                                                       system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<31>
+                                                       system/core/Madd_sum_cy<31>
+    SLICE_X2Y28.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<31>
+    SLICE_X2Y28.AMUX     Tcina                 0.220   system/core/sp_1_5
+                                                       system/core/Madd_sum_xor<32>
+    SLICE_X4Y33.B4       net (fanout=3)        1.219   system/core/sum<32>
+    SLICE_X4Y33.BMUX     Topbb                 0.529   system/core/n0389<3>
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_lut
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_cy
+    SLICE_X3Y26.D6       net (fanout=15)       0.981   system/core/Mmux_pc[8]_pc[8]_mux_77_OUT21
+    SLICE_X3Y26.D        Tilo                  0.259   system/core/sp_1_4
+                                                       system/core/Mmux_BUS_001311
+    SLICE_X5Y27.C6       net (fanout=8)        0.817   system/core/BUS_0013
+    SLICE_X5Y27.C        Tilo                  0.259   system/core/_o26162<31>
+                                                       system/core/_n07381
+    SLICE_X5Y20.CE       net (fanout=19)       1.075   system/core/_n0738
+    SLICE_X5Y20.CLK      Tceck                 0.408   system/core/_o26162<28>
+                                                       system/core/_o26162_28
+    -------------------------------------------------  ---------------------------
+    Total                                      9.542ns (3.124ns logic, 6.418ns route)
+                                                       (32.7% logic, 67.3% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.410ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/instruction_2 (FF)
+  Destination:          system/core/_o26155_26 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.530ns (Levels of Logic = 6)
+  Clock Path Skew:      -0.025ns (0.618 - 0.643)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/instruction_2 to system/core/_o26155_26
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X6Y45.CQ       Tcko                  0.525   system/core/instruction<2>
+                                                       system/core/instruction_2
+    SLICE_X5Y44.B1       net (fanout=6)        0.952   system/core/instruction<2>
+    SLICE_X5Y44.B        Tilo                  0.259   system/core/opcode[7]_GND_7_o_equal_91_o<7>1
+                                                       system/core/opcode[7]_GND_7_o_equal_91_o<7>11
+    SLICE_X5Y39.D4       net (fanout=3)        1.255   system/core/opcode[7]_GND_7_o_equal_91_o<7>1
+    SLICE_X5Y39.D        Tilo                  0.259   system/core/opcode[7]_opcode[7]_OR_213_o
+                                                       system/core/opcode[7]_opcode[7]_OR_213_o1
+    SLICE_X6Y32.B6       net (fanout=18)       1.031   system/core/opcode[7]_opcode[7]_OR_213_o
+    SLICE_X6Y32.B        Tilo                  0.254   system/core/Mmux_GND_7_o_GND_7_o_MUX_3805_o11
+                                                       system/core/Mmux_GND_7_o_GND_7_o_MUX_3805_o11_1
+    SLICE_X3Y25.D4       net (fanout=20)       1.457   system/core/Mmux_GND_7_o_GND_7_o_MUX_3805_o11
+    SLICE_X3Y25.D        Tilo                  0.259   system/core/_o26155<32>
+                                                       system/core/_n07191_1
+    SLICE_X3Y17.D2       net (fanout=17)       1.666   system/core/_n07191
+    SLICE_X3Y17.D        Tilo                  0.259   system/core/_o26155<26>
+                                                       system/core/stack_trst_0<26>LogicTrst2
+    SLICE_X3Y17.C3       net (fanout=1)        0.981   system/core/stack_trst_0<26>LogicTrst1
+    SLICE_X3Y17.CLK      Tas                   0.373   system/core/_o26155<26>
+                                                       system/core/stack_trst_0<26>LogicTrst3
+                                                       system/core/_o26155_26
+    -------------------------------------------------  ---------------------------
+    Total                                      9.530ns (2.188ns logic, 7.342ns route)
+                                                       (23.0% logic, 77.0% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.413ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/_o26162_31 (FF)
+  Destination:          system/core/_o26162_29 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.533ns (Levels of Logic = 13)
+  Clock Path Skew:      -0.019ns (0.291 - 0.310)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/_o26162_31 to system/core/_o26162_29
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X5Y27.AQ       Tcko                  0.430   system/core/_o26162<31>
+                                                       system/core/_o26162_31
+    SLICE_X3Y20.D4       net (fanout=3)        1.695   system/core/_o26162<31>
+    SLICE_X3Y20.D        Tilo                  0.259   system/core/_o26176<27>
+                                                       system/mux13911
+    SLICE_X2Y20.BX       net (fanout=1)        0.511   system/core/n0287<1>
+    SLICE_X2Y20.COUT     Tbxcy                 0.156   system/core/Madd_sum_cy<3>
+                                                       system/core/Madd_sum_cy<3>
+    SLICE_X2Y21.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<3>
+    SLICE_X2Y21.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<7>
+                                                       system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<11>
+                                                       system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<15>
+                                                       system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.CIN      net (fanout=1)        0.082   system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<19>
+                                                       system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<23>
+                                                       system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<27>
+                                                       system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<31>
+                                                       system/core/Madd_sum_cy<31>
+    SLICE_X2Y28.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<31>
+    SLICE_X2Y28.AMUX     Tcina                 0.220   system/core/sp_1_5
+                                                       system/core/Madd_sum_xor<32>
+    SLICE_X4Y33.B4       net (fanout=3)        1.219   system/core/sum<32>
+    SLICE_X4Y33.BMUX     Topbb                 0.529   system/core/n0389<3>
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_lut
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_cy
+    SLICE_X3Y26.D6       net (fanout=15)       0.981   system/core/Mmux_pc[8]_pc[8]_mux_77_OUT21
+    SLICE_X3Y26.D        Tilo                  0.259   system/core/sp_1_4
+                                                       system/core/Mmux_BUS_001311
+    SLICE_X5Y27.C6       net (fanout=8)        0.817   system/core/BUS_0013
+    SLICE_X5Y27.C        Tilo                  0.259   system/core/_o26162<31>
+                                                       system/core/_n07381
+    SLICE_X1Y26.CE       net (fanout=19)       1.079   system/core/_n0738
+    SLICE_X1Y26.CLK      Tceck                 0.365   system/core/_o26162<29>
+                                                       system/core/_o26162_29
+    -------------------------------------------------  ---------------------------
+    Total                                      9.533ns (3.128ns logic, 6.405ns route)
+                                                       (32.8% logic, 67.2% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.417ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/loader/frame_17_18 (FF)
+  Destination:          system/loader/crc_index_1_3 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.551ns (Levels of Logic = 7)
+  Clock Path Skew:      0.003ns (0.620 - 0.617)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/loader/frame_17_18 to system/loader/crc_index_1_3
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X35Y24.DQ      Tcko                  0.430   system/loader/frame_17<18>
+                                                       system/loader/frame_17_18
+    SLICE_X34Y27.C5      net (fanout=5)        0.833   system/loader/frame_17<18>
+    SLICE_X34Y27.COUT    Topcyc                0.328   system/loader/Madd_frame[17][7]_GND_6_o_add_244_OUT_cy<11>
+                                                       system/loader/frame_17<18>_rt
+                                                       system/loader/Madd_frame[17][7]_GND_6_o_add_244_OUT_cy<11>
+    SLICE_X34Y28.CIN     net (fanout=1)        0.003   system/loader/Madd_frame[17][7]_GND_6_o_add_244_OUT_cy<11>
+    SLICE_X34Y28.BMUX    Tcinb                 0.310   system/loader/Madd_frame[17][7]_GND_6_o_add_244_OUT_cy<15>
+                                                       system/loader/Madd_frame[17][7]_GND_6_o_add_244_OUT_cy<15>
+    SLICE_X32Y30.C5      net (fanout=1)        0.938   system/loader/frame[17][7]_GND_6_o_add_244_OUT<13>
+    SLICE_X32Y30.COUT    Topcyc                0.325   system/loader/frame_count<3>
+                                                       system/loader/frame[17][7]_GND_6_o_add_244_OUT<13>_rt
+                                                       system/loader/Madd_GND_6_o_frame[17][7]_add_246_OUT_cy<14>
+    SLICE_X32Y31.CIN     net (fanout=1)        0.003   system/loader/Madd_GND_6_o_frame[17][7]_add_246_OUT_cy<14>
+    SLICE_X32Y31.BMUX    Tcinb                 0.277   system/loader/Madd_GND_6_o_frame[17][7]_add_246_OUT_cy<18>
+                                                       system/loader/Madd_GND_6_o_frame[17][7]_add_246_OUT_cy<18>
+    SLICE_X32Y37.B1      net (fanout=1)        1.710   system/loader/GND_6_o_frame[17][7]_add_246_OUT<16>
+    SLICE_X32Y37.COUT    Topcyb                0.448   system/loader/GND_6_o_GND_6_o_not_equal_247_o
+                                                       system/loader/Mcompar_GND_6_o_GND_6_o_not_equal_247_o_lut<5>
+                                                       system/loader/Mcompar_GND_6_o_GND_6_o_not_equal_247_o_cy<7>
+    SLICE_X45Y45.A6      net (fanout=19)       1.813   system/loader/GND_6_o_GND_6_o_not_equal_247_o
+    SLICE_X45Y45.A       Tilo                  0.259   system/loader/crc_index<3>
+                                                       system/loader/_n7648_inv1_rstpot
+    SLICE_X44Y48.D6      net (fanout=20)       0.588   system/loader/_n7648_inv1_rstpot
+    SLICE_X44Y48.D       Tilo                  0.254   system/loader/crc_index_0_3
+                                                       system/loader/crc_index_1_dpot
+    SLICE_X45Y48.CX      net (fanout=7)        0.918   system/loader/crc_index_1_dpot
+    SLICE_X45Y48.CLK     Tdick                 0.114   system/loader/crc_index_0_4
+                                                       system/loader/crc_index_1_3
+    -------------------------------------------------  ---------------------------
+    Total                                      9.551ns (2.745ns logic, 6.806ns route)
+                                                       (28.7% logic, 71.3% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.419ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/_o26162_31 (FF)
+  Destination:          system/core/_o26162_27 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.529ns (Levels of Logic = 13)
+  Clock Path Skew:      -0.017ns (0.293 - 0.310)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/_o26162_31 to system/core/_o26162_27
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X5Y27.AQ       Tcko                  0.430   system/core/_o26162<31>
+                                                       system/core/_o26162_31
+    SLICE_X3Y20.D4       net (fanout=3)        1.695   system/core/_o26162<31>
+    SLICE_X3Y20.D        Tilo                  0.259   system/core/_o26176<27>
+                                                       system/mux13911
+    SLICE_X2Y20.BX       net (fanout=1)        0.511   system/core/n0287<1>
+    SLICE_X2Y20.COUT     Tbxcy                 0.156   system/core/Madd_sum_cy<3>
+                                                       system/core/Madd_sum_cy<3>
+    SLICE_X2Y21.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<3>
+    SLICE_X2Y21.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<7>
+                                                       system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<11>
+                                                       system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<15>
+                                                       system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.CIN      net (fanout=1)        0.082   system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<19>
+                                                       system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<23>
+                                                       system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<27>
+                                                       system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<31>
+                                                       system/core/Madd_sum_cy<31>
+    SLICE_X2Y28.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<31>
+    SLICE_X2Y28.AMUX     Tcina                 0.220   system/core/sp_1_5
+                                                       system/core/Madd_sum_xor<32>
+    SLICE_X4Y33.B4       net (fanout=3)        1.219   system/core/sum<32>
+    SLICE_X4Y33.BMUX     Topbb                 0.529   system/core/n0389<3>
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_lut
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_cy
+    SLICE_X3Y26.D6       net (fanout=15)       0.981   system/core/Mmux_pc[8]_pc[8]_mux_77_OUT21
+    SLICE_X3Y26.D        Tilo                  0.259   system/core/sp_1_4
+                                                       system/core/Mmux_BUS_001311
+    SLICE_X5Y27.C6       net (fanout=8)        0.817   system/core/BUS_0013
+    SLICE_X5Y27.C        Tilo                  0.259   system/core/_o26162<31>
+                                                       system/core/_n07381
+    SLICE_X5Y20.CE       net (fanout=19)       1.075   system/core/_n0738
+    SLICE_X5Y20.CLK      Tceck                 0.365   system/core/_o26162<28>
+                                                       system/core/_o26162_27
+    -------------------------------------------------  ---------------------------
+    Total                                      9.529ns (3.128ns logic, 6.401ns route)
+                                                       (32.8% logic, 67.2% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.426ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/_o26162_31 (FF)
+  Destination:          system/core/_o26162_28 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.522ns (Levels of Logic = 12)
+  Clock Path Skew:      -0.017ns (0.293 - 0.310)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/_o26162_31 to system/core/_o26162_28
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X5Y27.AQ       Tcko                  0.430   system/core/_o26162<31>
+                                                       system/core/_o26162_31
+    SLICE_X3Y20.D4       net (fanout=3)        1.695   system/core/_o26162<31>
+    SLICE_X3Y20.D        Tilo                  0.259   system/core/_o26176<27>
+                                                       system/mux13911
+    SLICE_X2Y20.BX       net (fanout=1)        0.511   system/core/n0287<1>
+    SLICE_X2Y20.COUT     Tbxcy                 0.156   system/core/Madd_sum_cy<3>
+                                                       system/core/Madd_sum_cy<3>
+    SLICE_X2Y21.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<3>
+    SLICE_X2Y21.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<7>
+                                                       system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<11>
+                                                       system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<15>
+                                                       system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.CIN      net (fanout=1)        0.082   system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<19>
+                                                       system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<23>
+                                                       system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<27>
+                                                       system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.DMUX     Tcind                 0.320   system/core/Madd_sum_cy<31>
+                                                       system/core/Madd_sum_cy<31>
+    SLICE_X4Y33.B5       net (fanout=7)        1.165   system/core/sum<31>
+    SLICE_X4Y33.BMUX     Topbb                 0.529   system/core/n0389<3>
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_lut
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_cy
+    SLICE_X3Y26.D6       net (fanout=15)       0.981   system/core/Mmux_pc[8]_pc[8]_mux_77_OUT21
+    SLICE_X3Y26.D        Tilo                  0.259   system/core/sp_1_4
+                                                       system/core/Mmux_BUS_001311
+    SLICE_X5Y27.C6       net (fanout=8)        0.817   system/core/BUS_0013
+    SLICE_X5Y27.C        Tilo                  0.259   system/core/_o26162<31>
+                                                       system/core/_n07381
+    SLICE_X5Y20.CE       net (fanout=19)       1.075   system/core/_n0738
+    SLICE_X5Y20.CLK      Tceck                 0.408   system/core/_o26162<28>
+                                                       system/core/_o26162_28
+    -------------------------------------------------  ---------------------------
+    Total                                      9.522ns (3.178ns logic, 6.344ns route)
+                                                       (33.4% logic, 66.6% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.428ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/sp_0_3 (FF)
+  Destination:          system/core/_o26162_29 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.526ns (Levels of Logic = 12)
+  Clock Path Skew:      -0.011ns (0.291 - 0.302)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/sp_0_3 to system/core/_o26162_29
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X3Y23.CQ       Tcko                  0.430   system/core/sp_0_3
+                                                       system/core/sp_0_3
+    SLICE_X3Y20.A1       net (fanout=14)       1.717   system/core/sp_0_3
+    SLICE_X3Y20.A        Tilo                  0.259   system/core/_o26176<27>
+                                                       system/mux15411
+    SLICE_X2Y21.AX       net (fanout=1)        0.486   system/core/n0287<4>
+    SLICE_X2Y21.COUT     Taxcy                 0.248   system/core/Madd_sum_cy<7>
+                                                       system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<11>
+                                                       system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<15>
+                                                       system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.CIN      net (fanout=1)        0.082   system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<19>
+                                                       system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<23>
+                                                       system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<27>
+                                                       system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<31>
+                                                       system/core/Madd_sum_cy<31>
+    SLICE_X2Y28.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<31>
+    SLICE_X2Y28.AMUX     Tcina                 0.220   system/core/sp_1_5
+                                                       system/core/Madd_sum_xor<32>
+    SLICE_X4Y33.B4       net (fanout=3)        1.219   system/core/sum<32>
+    SLICE_X4Y33.BMUX     Topbb                 0.529   system/core/n0389<3>
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_lut
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_cy
+    SLICE_X3Y26.D6       net (fanout=15)       0.981   system/core/Mmux_pc[8]_pc[8]_mux_77_OUT21
+    SLICE_X3Y26.D        Tilo                  0.259   system/core/sp_1_4
+                                                       system/core/Mmux_BUS_001311
+    SLICE_X5Y27.C6       net (fanout=8)        0.817   system/core/BUS_0013
+    SLICE_X5Y27.C        Tilo                  0.259   system/core/_o26162<31>
+                                                       system/core/_n07381
+    SLICE_X1Y26.CE       net (fanout=19)       1.079   system/core/_n0738
+    SLICE_X1Y26.CLK      Tceck                 0.365   system/core/_o26162<29>
+                                                       system/core/_o26162_29
+    -------------------------------------------------  ---------------------------
+    Total                                      9.526ns (3.127ns logic, 6.399ns route)
+                                                       (32.8% logic, 67.2% route)
+
+--------------------------------------------------------------------------------
+Slack:                  0.429ns (requirement - (data path - clock path skew + uncertainty))
+  Source:               system/core/_o26162_31 (FF)
+  Destination:          system/core/_o26162_7 (FF)
+  Requirement:          10.000ns
+  Data Path Delay:      9.526ns (Levels of Logic = 13)
+  Clock Path Skew:      -0.010ns (0.300 - 0.310)
+  Source Clock:         clk_BUFGP rising at 0.000ns
+  Destination Clock:    clk_BUFGP rising at 10.000ns
+  Clock Uncertainty:    0.035ns
+
+  Clock Uncertainty:          0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter (TSJ):  0.070ns
+    Total Input Jitter (TIJ):   0.000ns
+    Discrete Jitter (DJ):       0.000ns
+    Phase Error (PE):           0.000ns
+
+  Maximum Data Path at Slow Process Corner: system/core/_o26162_31 to system/core/_o26162_7
+    Location             Delay type         Delay(ns)  Physical Resource
+                                                       Logical Resource(s)
+    -------------------------------------------------  -------------------
+    SLICE_X5Y27.AQ       Tcko                  0.430   system/core/_o26162<31>
+                                                       system/core/_o26162_31
+    SLICE_X3Y20.D4       net (fanout=3)        1.695   system/core/_o26162<31>
+    SLICE_X3Y20.D        Tilo                  0.259   system/core/_o26176<27>
+                                                       system/mux13911
+    SLICE_X2Y20.BX       net (fanout=1)        0.511   system/core/n0287<1>
+    SLICE_X2Y20.COUT     Tbxcy                 0.156   system/core/Madd_sum_cy<3>
+                                                       system/core/Madd_sum_cy<3>
+    SLICE_X2Y21.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<3>
+    SLICE_X2Y21.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<7>
+                                                       system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<7>
+    SLICE_X2Y22.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<11>
+                                                       system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<11>
+    SLICE_X2Y23.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<15>
+                                                       system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.CIN      net (fanout=1)        0.082   system/core/Madd_sum_cy<15>
+    SLICE_X2Y24.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<19>
+                                                       system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<19>
+    SLICE_X2Y25.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<23>
+                                                       system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<23>
+    SLICE_X2Y26.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<27>
+                                                       system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<27>
+    SLICE_X2Y27.COUT     Tbyp                  0.093   system/core/Madd_sum_cy<31>
+                                                       system/core/Madd_sum_cy<31>
+    SLICE_X2Y28.CIN      net (fanout=1)        0.003   system/core/Madd_sum_cy<31>
+    SLICE_X2Y28.AMUX     Tcina                 0.220   system/core/sp_1_5
+                                                       system/core/Madd_sum_xor<32>
+    SLICE_X4Y33.B4       net (fanout=3)        1.219   system/core/sum<32>
+    SLICE_X4Y33.BMUX     Topbb                 0.529   system/core/n0389<3>
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_lut
+                                                       system/core/Mmux_pc[8]_pc[8]_mux_77_OUT211_cy
+    SLICE_X3Y26.D6       net (fanout=15)       0.981   system/core/Mmux_pc[8]_pc[8]_mux_77_OUT21
+    SLICE_X3Y26.D        Tilo                  0.259   system/core/sp_1_4
+                                                       system/core/Mmux_BUS_001311
+    SLICE_X5Y27.C6       net (fanout=8)        0.817   system/core/BUS_0013
+    SLICE_X5Y27.C        Tilo                  0.259   system/core/_o26162<31>
+                                                       system/core/_n07381
+    SLICE_X1Y30.CE       net (fanout=19)       1.029   system/core/_n0738
+    SLICE_X1Y30.CLK      Tceck                 0.408   system/core/_o26162<7>
+                                                       system/core/_o26162_7
+    -------------------------------------------------  ---------------------------
+    Total                                      9.526ns (3.171ns logic, 6.355ns route)
+                                                       (33.3% logic, 66.7% route)
+
+--------------------------------------------------------------------------------
+
+Component Switching Limit Checks: TS_clock_100mhz = PERIOD TIMEGRP "clock_100mhz" 10 ns HIGH 50%;
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKA(Fmax))
+  Physical resource: system/loader/Mram_staging1/CLKAWRCLK
+  Logical resource: system/loader/Mram_staging1/CLKAWRCLK
+  Location pin: RAMB8_X0Y29.CLKAWRCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKB(Fmax))
+  Physical resource: system/loader/Mram_staging1/CLKBRDCLK
+  Logical resource: system/loader/Mram_staging1/CLKBRDCLK
+  Location pin: RAMB8_X0Y29.CLKBRDCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKA(Fmax))
+  Physical resource: system/loader/Mram_staging2/CLKAWRCLK
+  Logical resource: system/loader/Mram_staging2/CLKAWRCLK
+  Location pin: RAMB8_X0Y28.CLKAWRCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKB(Fmax))
+  Physical resource: system/loader/Mram_staging2/CLKBRDCLK
+  Logical resource: system/loader/Mram_staging2/CLKBRDCLK
+  Location pin: RAMB8_X0Y28.CLKBRDCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKA(Fmax))
+  Physical resource: system/core/Mram_code_memory1/CLKAWRCLK
+  Logical resource: system/core/Mram_code_memory1/CLKAWRCLK
+  Location pin: RAMB8_X0Y26.CLKAWRCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKB(Fmax))
+  Physical resource: system/core/Mram_code_memory1/CLKBRDCLK
+  Logical resource: system/core/Mram_code_memory1/CLKBRDCLK
+  Location pin: RAMB8_X0Y26.CLKBRDCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKA(Fmax))
+  Physical resource: system/core/Mram_code_memory2/CLKAWRCLK
+  Logical resource: system/core/Mram_code_memory2/CLKAWRCLK
+  Location pin: RAMB8_X0Y27.CLKAWRCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 6.430ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 3.570ns (280.112MHz) (Trper_CLKB(Fmax))
+  Physical resource: system/core/Mram_code_memory2/CLKBRDCLK
+  Logical resource: system/core/Mram_code_memory2/CLKBRDCLK
+  Location pin: RAMB8_X0Y27.CLKBRDCLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+Slack: 7.334ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 2.666ns (375.094MHz) (Tbcper_I)
+  Physical resource: clk_BUFGP/BUFG/I0
+  Logical resource: clk_BUFGP/BUFG/I0
+  Location pin: BUFGMUX_X2Y4.I0
+  Clock network: clk_BUFGP/IBUFG
+--------------------------------------------------------------------------------
+Slack: 9.520ns (period - min period limit)
+  Period: 10.000ns
+  Min period limit: 0.480ns (2083.333MHz) (Tcp)
+  Physical resource: conditioning/stable<3>/CLK
+  Logical resource: conditioning/stable_0/CK
+  Location pin: SLICE_X22Y55.CLK
+  Clock network: clk_BUFGP
+--------------------------------------------------------------------------------
+
+
+All constraints were met.
+
+
+Data Sheet report:
+-----------------
+All values displayed in nanoseconds (ns)
+
+Clock to Setup on destination clock clk
+---------------+---------+---------+---------+---------+
+               | Src:Rise| Src:Fall| Src:Rise| Src:Fall|
+Source Clock   |Dest:Rise|Dest:Rise|Dest:Fall|Dest:Fall|
+---------------+---------+---------+---------+---------+
+clk            |    9.624|         |         |         |
+---------------+---------+---------+---------+---------+
+
+
+Timing summary:
+---------------
+
+Timing errors: 0  Score: 0  (Setup/Max: 0, Hold: 0)
+
+Constraints cover 1661242 paths, 0 nets, and 17014 connections
+
+Design statistics:
+   Minimum period:   9.624ns{1}   (Maximum frequency: 103.907MHz)
+
+
+------------------------------------Footnotes-----------------------------------
+1)  The minimum period statistic assumes all single cycle delays.
+
+Analysis completed Thu Oct 22 20:10:33 2026 
+--------------------------------------------------------------------------------
+
+Trace Settings:
+-------------------------
+Trace Settings 
+
+Peak Memory Usage: 488 MB
+
+
+

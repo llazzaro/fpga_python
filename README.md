@@ -1,12 +1,19 @@
 # Python on the Atlys FPGA
 
-A small Python compiler and bytecode processor targeting the Digilent Atlys Spartan-6 board. The implementation runs a restricted Python subset in a software VM, RTL simulation, and on the physical Atlys FPGA. On 22 October 2026, the board returned `55` and then `15` using the same FPGA configuration; [hardware evidence](docs/hardware/2026-10-22/README.md) includes UART transcripts, recovery checks, resource use, and timing reports.
+A bytecode processor targeting the Digilent Atlys Spartan-6 board. The native
+path executes **unchanged CPython 3.14.4 instructions** for small integer
+functions. Physical FPGA tests verified `add(20, 22) = 42`, `add(-7, 12) = 5`
+and 35 further argument pairs with one upload. The [native hardware record](docs/hardware/2026-10-22-cpython/README.md)
+includes exact bytecode, transcripts, regression results and timing reports.
 
-The first program computes the sum of 1 through 10 and outputs `55`. A second program outputs `15`. Both execute loops in the VM; their results are not computed by the compiler.
+The earlier custom-VM prototype computed `55` and `15` on the board using the
+same configuration; [its evidence](docs/hardware/2026-10-22/README.md) remains
+available as a working reference. Those loops execute in the legacy VM; their
+results are not precomputed by the compiler.
 
 ## Direct CPython bytecode
 
-The next implementation executes **real CPython 3.14.4 instructions** for
+The native implementation executes **real CPython 3.14.4 instructions** for
 [`add(a, b)`](examples/add.py). The host copies `co_code` unchanged, including
 inline caches; it supplies integer arguments at runtime and displays the
 FPGA's returned value. It does not translate this function into custom opcodes.

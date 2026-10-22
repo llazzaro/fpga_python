@@ -1,0 +1,545 @@
+[
+  {
+    "check": "upload",
+    "code_hex": "800057012c00000000000000000000002300",
+    "image_hex": "43503134040e030012000000800057012c00000000000000000000002300000000000000",
+    "code_bytes": 18
+  },
+  {
+    "check": "same_upload_call",
+    "a": 20,
+    "b": 22,
+    "outputs": [
+      42
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.124
+  },
+  {
+    "check": "same_upload_call",
+    "a": -7,
+    "b": 12,
+    "outputs": [
+      5
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.125
+  },
+  {
+    "check": "same_upload_call",
+    "a": 0,
+    "b": 0,
+    "outputs": [
+      0
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.129
+  },
+  {
+    "check": "same_upload_call",
+    "a": 125,
+    "b": 126,
+    "outputs": [
+      251
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.138
+  },
+  {
+    "check": "same_upload_call",
+    "a": -2147483648,
+    "b": 0,
+    "outputs": [
+      -2147483648
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.127
+  },
+  {
+    "check": "same_upload_call",
+    "a": 2147483647,
+    "b": 0,
+    "outputs": [
+      2147483647
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.128
+  },
+  {
+    "check": "same_upload_call",
+    "a": -100,
+    "b": -200,
+    "outputs": [
+      -300
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.123
+  },
+  {
+    "check": "same_upload_call",
+    "a": -9782,
+    "b": -695143,
+    "outputs": [
+      -704925
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.12
+  },
+  {
+    "check": "same_upload_call",
+    "a": 366189,
+    "b": 961053,
+    "outputs": [
+      1327242
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.119
+  },
+  {
+    "check": "same_upload_call",
+    "a": -986644,
+    "b": 872762,
+    "outputs": [
+      -113882
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.128
+  },
+  {
+    "check": "same_upload_call",
+    "a": 310440,
+    "b": -71760,
+    "outputs": [
+      238680
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.11
+  },
+  {
+    "check": "same_upload_call",
+    "a": -657291,
+    "b": 93390,
+    "outputs": [
+      -563901
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.108
+  },
+  {
+    "check": "same_upload_call",
+    "a": -821023,
+    "b": 341301,
+    "outputs": [
+      -479722
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.101
+  },
+  {
+    "check": "same_upload_call",
+    "a": 360822,
+    "b": -709369,
+    "outputs": [
+      -348547
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.102
+  },
+  {
+    "check": "same_upload_call",
+    "a": -24096,
+    "b": 279185,
+    "outputs": [
+      255089
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.119
+  },
+  {
+    "check": "same_upload_call",
+    "a": 337615,
+    "b": -140541,
+    "outputs": [
+      197074
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.12
+  },
+  {
+    "check": "same_upload_call",
+    "a": -618552,
+    "b": 364131,
+    "outputs": [
+      -254421
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.125
+  },
+  {
+    "check": "same_upload_call",
+    "a": -963275,
+    "b": -812957,
+    "outputs": [
+      -1776232
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.122
+  },
+  {
+    "check": "same_upload_call",
+    "a": 8711,
+    "b": -715045,
+    "outputs": [
+      -706334
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.127
+  },
+  {
+    "check": "same_upload_call",
+    "a": -139367,
+    "b": 105790,
+    "outputs": [
+      -33577
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.128
+  },
+  {
+    "check": "same_upload_call",
+    "a": -607436,
+    "b": 128489,
+    "outputs": [
+      -478947
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.118
+  },
+  {
+    "check": "same_upload_call",
+    "a": 916507,
+    "b": 894294,
+    "outputs": [
+      1810801
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.113
+  },
+  {
+    "check": "same_upload_call",
+    "a": 641133,
+    "b": 510195,
+    "outputs": [
+      1151328
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.121
+  },
+  {
+    "check": "same_upload_call",
+    "a": 869145,
+    "b": 766670,
+    "outputs": [
+      1635815
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.12
+  },
+  {
+    "check": "same_upload_call",
+    "a": 391235,
+    "b": 384574,
+    "outputs": [
+      775809
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.134
+  },
+  {
+    "check": "same_upload_call",
+    "a": -580997,
+    "b": 436167,
+    "outputs": [
+      -144830
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.103
+  },
+  {
+    "check": "same_upload_call",
+    "a": 560859,
+    "b": 977864,
+    "outputs": [
+      1538723
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.123
+  },
+  {
+    "check": "same_upload_call",
+    "a": -659105,
+    "b": -456867,
+    "outputs": [
+      -1115972
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.127
+  },
+  {
+    "check": "same_upload_call",
+    "a": 309948,
+    "b": 839700,
+    "outputs": [
+      1149648
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.125
+  },
+  {
+    "check": "same_upload_call",
+    "a": -724691,
+    "b": -556150,
+    "outputs": [
+      -1280841
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.113
+  },
+  {
+    "check": "same_upload_call",
+    "a": 294857,
+    "b": 722658,
+    "outputs": [
+      1017515
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.113
+  },
+  {
+    "check": "same_upload_call",
+    "a": -68150,
+    "b": -753925,
+    "outputs": [
+      -822075
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.118
+  },
+  {
+    "check": "same_upload_call",
+    "a": -455921,
+    "b": -484352,
+    "outputs": [
+      -940273
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.122
+  },
+  {
+    "check": "same_upload_call",
+    "a": 414461,
+    "b": -954604,
+    "outputs": [
+      -540143
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.124
+  },
+  {
+    "check": "same_upload_call",
+    "a": 447712,
+    "b": -703964,
+    "outputs": [
+      -256252
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.126
+  },
+  {
+    "check": "same_upload_call",
+    "a": -148429,
+    "b": 721127,
+    "outputs": [
+      572698
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.118
+  },
+  {
+    "check": "same_upload_call",
+    "a": -775050,
+    "b": -401669,
+    "outputs": [
+      -1176719
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863,
+    "host_call_ms": 20.124
+  },
+  {
+    "check": "overflow",
+    "a": 2147483647,
+    "b": 1,
+    "status": "OVERFLOW",
+    "outputs": [],
+    "instructions": 3
+  },
+  {
+    "check": "overflow",
+    "a": -2147483648,
+    "b": -1,
+    "status": "OVERFLOW",
+    "outputs": [],
+    "instructions": 3
+  },
+  {
+    "check": "instruction_budget",
+    "budget": 0,
+    "status": "TIMEOUT",
+    "instructions": 0
+  },
+  {
+    "check": "instruction_budget",
+    "budget": 3,
+    "status": "TIMEOUT",
+    "instructions": 3
+  },
+  {
+    "check": "native_decoder_variant",
+    "body": "return a",
+    "code_hex": "800056002300",
+    "outputs": [
+      8
+    ],
+    "instructions": 3
+  },
+  {
+    "check": "native_decoder_variant",
+    "body": "return b",
+    "code_hex": "800056012300",
+    "outputs": [
+      3
+    ],
+    "instructions": 3
+  },
+  {
+    "check": "native_decoder_variant",
+    "body": "return a+a",
+    "code_hex": "800057002c00000000000000000000002300",
+    "outputs": [
+      16
+    ],
+    "instructions": 4
+  },
+  {
+    "check": "native_decoder_variant",
+    "body": "return b+b",
+    "code_hex": "800057112c00000000000000000000002300",
+    "outputs": [
+      6
+    ],
+    "instructions": 4
+  },
+  {
+    "check": "native_decoder_variant",
+    "body": "return (a+b)+a",
+    "code_hex": "800057012c000000000000000000000056002c00000000000000000000002300",
+    "outputs": [
+      19
+    ],
+    "instructions": 6
+  },
+  {
+    "check": "bad_crc_disables_stale_code",
+    "upload_status": 5,
+    "run_status": 7
+  },
+  {
+    "check": "reset_and_upload_recovery",
+    "outputs": [
+      42
+    ],
+    "status": "HALTED",
+    "instructions": 4,
+    "cycles": 112863
+  },
+  {
+    "check": "summary",
+    "same_upload_pairs": 37,
+    "decoder_errors": 0,
+    "passed": true
+  }
+]

@@ -129,4 +129,11 @@ Verilator lint. ISE 14.7 generated the native bitstream for
 zero timing errors, and a 9.624 ns minimum period against the 10 ns constraint.
 Bitgen reported no DRC errors and the RAMB8 initialization warning already
 discussed in the Atlys guide; code and staging data are written before use.
-Physical native-bytecode execution is the next verification step.
+Physical native-bytecode execution also passed: one unchanged upload handled
+37 argument pairs, including `20 + 22 = 42`, `-7 + 12 = 5`, signed boundaries
+and deterministic random inputs. Overflow/budget faults, separately compiled
+local-load variants, corrupt-upload invalidation and reset/re-upload recovery
+passed. The [physical evidence record](hardware/2026-10-22-cpython/README.md)
+retains per-call transcripts, the verification harness, exact native bytes,
+bitstream identity and complete timing/resource reports. Remote software and RTL
+CI passed for the tested implementation.
