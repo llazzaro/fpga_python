@@ -21,9 +21,18 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
     output reg image_valid
 );
     localparam IDLE=4'd0, UPLOAD=4'd1, CRC_BUILD=4'd2,
-               TX_OPEN=4'd3, TX_BODY=4'd4, TX_ESCAPE=4'd5, TX_CLOSE=4'd6;
+               TX_OPEN=4'd3, TX_BODY=4'd4, TX_ESCAPE=4'd5, TX_CLOSE=4'd6,
+               UPLOAD_READ=4'd7;
     reg [3:0] state;
-    reg [7:0] frame [0:2069];
+    // Only the transport and image headers need random access. Instruction
+    // bytes are packed during reception into a single-read-port staging RAM.
+    reg [7:0] frame [0:17];
+    (* ram_style = "block" *) reg [63:0] staging [0:255];
+    reg [55:0] instruction_shift;
+    reg [63:0] staging_read;
+    reg [2:0] staging_byte;
+    reg [7:0] staging_address;
+    reg [31:0] rx_checksum, received_checksum;
     reg [11:0] rx_count, frame_count;
     reg [15:0] payload_length;
     reg [31:0] rx_crc, frame_crc, gap_count;
@@ -62,22 +71,28 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
     /* verilator lint_on BLKSEQ */
 
     function [31:0] frame_word;
-        input [11:0] offset;
+        input [4:0] offset;
         begin
-            frame_word = {frame[offset+12'd3],frame[offset+12'd2],
-                          frame[offset+12'd1],frame[offset]};
+            frame_word = {frame[offset+5'd3],frame[offset+5'd2],
+                          frame[offset+5'd1],frame[offset]};
         end
     endfunction
 
     assign load_we = state == UPLOAD;
     assign load_addr = upload_index[7:0];
-    wire [11:0] load_offset = 12'd18 + {upload_index,3'b000};
-    // Explicit RAM references keep Verilog-2001 simulator sensitivity correct;
-    // a continuous function call can hide changes to globals inside the function.
-    assign load_opcode = {frame[load_offset+12'd3],frame[load_offset+12'd2],
-                          frame[load_offset+12'd1],frame[load_offset]};
-    assign load_operand = {frame[load_offset+12'd7],frame[load_offset+12'd6],
-                           frame[load_offset+12'd5],frame[load_offset+12'd4]};
+    assign load_opcode = staging_read[31:0];
+    assign load_operand = staging_read[63:32];
+    wire staging_write = !reset && rx_valid && rx_active && !frame_pending &&
+        rx_data != 8'h7e && !(rx_data == 8'h7d && !escaped) &&
+        rx_count >= 12'd18 && rx_count < 12'd2066 &&
+        {4'd0,rx_count} < 16'd6 + payload_length && staging_byte == 3'd7;
+    // Separate clocked RAM process, no array reset or asynchronous read ports:
+    // XST can infer Spartan-6 block RAM rather than thousands of FFs/muxes.
+    always @(posedge clk) begin
+        if (staging_write)
+            staging[staging_address] <= {decoded,instruction_shift};
+        staging_read <= staging[upload_index[7:0]];
+    end
     assign out_ready = state == IDLE && !frame_pending && run_active && out_valid;
 
     // One complete receive frame can queue while a reply/event is transmitting.
@@ -86,6 +101,8 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         if (reset) begin
             rx_count <= 0; frame_count <= 0; payload_length <= 0;
             rx_crc <= 32'hffffffff; frame_crc <= 0; gap_count <= 0;
+            rx_checksum <= 0; received_checksum <= 0;
+            instruction_shift <= 0; staging_byte <= 0; staging_address <= 0;
             rx_active <= 0; escaped <= 0; frame_pending <= 0;
             rx_fault <= 0; frame_fault <= 0; upload_seen <= 0;
             rx_busy_upload <= 0; frame_busy_upload <= 0;
@@ -96,6 +113,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
                 if (gap_count >= FRAME_TIMEOUT_CYCLES-1) begin
                     frame_pending <= 1; frame_count <= rx_count;
                     frame_fault <= 8'd9; frame_crc <= rx_crc ^ 32'hffffffff;
+                    received_checksum <= rx_checksum;
                     frame_busy_upload <= rx_busy_upload;
                     rx_active <= 0; rx_count <= 0; escaped <= 0;
                     gap_count <= 0;
@@ -110,11 +128,14 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
                         frame_count <= rx_count;
                         frame_fault <= escaped ? 8'd1 : rx_fault;
                         frame_crc <= rx_crc ^ 32'hffffffff;
+                        received_checksum <= rx_checksum;
                         frame_busy_upload <= rx_busy_upload;
                     end
                     rx_active <= 1; rx_count <= 0; escaped <= 0;
                     rx_crc <= 32'hffffffff; rx_fault <= 0; payload_length <= 0;
                     rx_busy_upload <= 0;
+                    rx_checksum <= 0; instruction_shift <= 0;
+                    staging_byte <= 0; staging_address <= 0;
                 end else if (rx_active && !frame_pending) begin
                     if (rx_data == 8'h7d && !escaped) escaped <= 1;
                     else begin
@@ -122,7 +143,16 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
                             rx_fault <= 8'd1;
                         escaped <= 0;
                         if (rx_count < 12'd2070) begin
-                            frame[rx_count] <= decoded;
+                            if (rx_count < 12'd18) frame[rx_count[4:0]] <= decoded;
+                            if (rx_count >= 12'd18 && rx_count < 12'd2066 &&
+                                {4'd0,rx_count} < 16'd6 + payload_length) begin
+                                instruction_shift <= {decoded,instruction_shift[55:8]};
+                                staging_byte <= staging_byte + 3'd1;
+                                if (staging_byte == 3'd7) staging_address <= staging_address + 8'd1;
+                            end
+                            if ({4'd0,rx_count} >= 16'd6 + payload_length &&
+                                {4'd0,rx_count} < 16'd10 + payload_length)
+                                rx_checksum <= {decoded,rx_checksum[31:8]};
                             if (rx_count < 12'd6 || {4'd0,rx_count} < 16'd6 + payload_length)
                                 rx_crc <= crc_byte(rx_crc,decoded);
                             if (rx_count == 12'd1 && decoded == 8'd2) begin
@@ -212,7 +242,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
                             reply(incoming_command,incoming_seq,8'd1);
                         else if (incoming_length > 16'd2060 || {4'd0,frame_count} != 16'd10 + incoming_length)
                             reply(incoming_command,incoming_seq,8'd4);
-                        else if (frame_crc != frame_word(12'd6 + incoming_length[11:0]))
+                        else if (frame_crc != received_checksum)
                             reply(incoming_command,incoming_seq,8'd5);
                         else if (frame[0] != 8'd1)
                             reply(incoming_command,incoming_seq,8'd2);
@@ -228,15 +258,15 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
                             end
                             8'd2: begin
                                 if (frame_busy_upload || vm_busy || run_active) reply(8'd2,incoming_seq,8'd6);
-                                else if (incoming_length < 16'd20 || frame_word(12'd6) != 32'h4d565046 ||
-                                         frame_word(12'd10) != 32'd1 || frame_word(12'd14) < 32'd1 ||
-                                         frame_word(12'd14) > 32'd256 ||
-                                         {16'd0,incoming_length} != 32'd12 + (frame_word(12'd14) << 3))
+                                else if (incoming_length < 16'd20 || frame_word(5'd6) != 32'h4d565046 ||
+                                         frame_word(5'd10) != 32'd1 || frame_word(5'd14) < 32'd1 ||
+                                         frame_word(5'd14) > 32'd256 ||
+                                         {16'd0,incoming_length} != 32'd12 + (frame_word(5'd14) << 3))
                                     reply(8'd2,incoming_seq,8'd8);
                                 else begin
                                     consume_frame <= 0;
                                     upload_count <= {frame[15][0],frame[14]};
-                                    upload_index <= 0; state <= UPLOAD;
+                                    upload_index <= 0; state <= UPLOAD_READ;
                                 end
                             end
                             8'd3: begin
@@ -244,7 +274,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
                                 else if (vm_busy || run_active) reply(8'd3,incoming_seq,8'd6);
                                 else if (!image_valid) reply(8'd3,incoming_seq,8'd7);
                                 else begin
-                                    instruction_budget <= frame_word(12'd6); vm_start <= 1;
+                                    instruction_budget <= frame_word(5'd6); vm_start <= 1;
                                     run_active <= 1; run_seq <= incoming_seq;
                                     last_status <= 8'hff; last_instructions <= 0; last_cycles <= 0;
                                     reply(8'd3,incoming_seq,8'd0);
@@ -274,13 +304,17 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
                         packet_word(6'd15,cycle_count); packet_word(6'd19,32'd0);
                     end
                 end
+                UPLOAD_READ: state <= UPLOAD;
                 UPLOAD: begin
                     if (upload_index + 9'd1 == upload_count) begin
                         image_valid <= 1; program_length <= upload_count;
                         consume_frame <= 1; last_status <= 8'hff;
                         last_instructions <= 0; last_cycles <= 0;
                         reply(8'd2,command_seq,8'd0);
-                    end else upload_index <= upload_index + 9'd1;
+                    end else begin
+                        upload_index <= upload_index + 9'd1;
+                        state <= UPLOAD_READ;
+                    end
                 end
                 CRC_BUILD: begin
                     if (crc_index < packet_length) begin
@@ -315,7 +349,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
             // Finish that in-flight frame before emitting the RESET reply.
             if (state != IDLE && frame_pending && !consume_frame && frame_fault == 0 &&
                 frame_count == 12'd10 && incoming_length == 0 && frame[0] == 8'd1 &&
-                incoming_command == 8'd1 && frame_crc == frame_word(12'd6)) begin
+                incoming_command == 8'd1 && frame_crc == received_checksum) begin
                 vm_reset <= 1; image_valid <= 0; program_length <= 0;
                 run_active <= 0; last_status <= 8'hff;
                 last_instructions <= 0; last_cycles <= 0;

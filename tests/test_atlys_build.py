@@ -11,6 +11,46 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AtlysBuildTests(unittest.TestCase):
+    def test_timing_failure_prevents_bitgen(self):
+        # ISE TRCE can return success with unmet constraints. Check the actual
+        # report before allowing the programming artifact to be generated.
+        for report, expected in (("All constraints were met.", 0),
+                                 ("1 constraint not met.", 1), ("", 1)):
+            with self.subTest(report=report), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                board = root / "boards/atlys"
+                board.mkdir(parents=True)
+                for name in ("build.sh", "revc_common.ucf"):
+                    shutil.copy(ROOT / "boards/atlys" / name, board / name)
+                build = root / "build/atlys/heartbeat"
+                build.mkdir(parents=True)
+                stale_bitstream = build / "atlys_heartbeat.bit"
+                stale_bitstream.write_bytes(b"previous build")
+                binaries = root / "bin"
+                binaries.mkdir()
+                for name in ("xst", "ngdbuild", "map", "par", "trce", "bitgen"):
+                    body = "#!/bin/sh\n"
+                    if name == "trce":
+                        body += 'printf "%s\\n" "$TIMING_REPORT" > timing.twr\n'
+                    elif name == "bitgen":
+                        body += 'touch "$BITGEN_MARKER"\n'
+                    else:
+                        body += "exit 0\n"
+                    executable = binaries / name
+                    executable.write_text(body)
+                    executable.chmod(0o755)
+                marker = root / "bitgen-called"
+                result = subprocess.run(
+                    ["bash", str(board / "build.sh"), "heartbeat"],
+                    env={**os.environ, "PATH": f"{binaries}:{os.environ['PATH']}",
+                         "TIMING_REPORT": report, "BITGEN_MARKER": str(marker)},
+                    capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                self.assertEqual(marker.exists(), expected == 0)
+                self.assertFalse(stale_bitstream.exists())
+                if expected:
+                    self.assertIn("Timing closure not established", result.stderr)
+
     def test_missing_ise_explains_setup(self):
         with tempfile.TemporaryDirectory() as directory:
             # Make dirname available, but intentionally hide all ISE tools.

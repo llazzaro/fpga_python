@@ -13,6 +13,8 @@ build="$root/build/atlys/$design"
 mkdir -p "$build"
 cd "$build"
 top="atlys_$design"
+# A failed rebuild must not leave an older programming artifact looking current.
+rm -f "$top.bit" timing.twr
 cat "$root/boards/atlys/revc_common.ucf" > design.ucf
 printf 'verilog work "%s"\n' "$root/boards/atlys/reset_conditioner.v" "$root/boards/atlys/$top.v" > design.prj
 if [[ "$design" == uart_echo || "$design" == vm ]]; then
@@ -35,8 +37,12 @@ run
 EOF
 xst -ifn design.xst -ofn synthesis.log
 ngdbuild -p "$part" -uc design.ucf design.ngc design.ngd
-map -p "$part" -o mapped.ncd design.ngd design.pcf
+map -w -p "$part" -o mapped.ncd design.ngd design.pcf
 par -w mapped.ncd routed.ncd design.pcf
 trce -v 10 -o timing.twr routed.ncd design.pcf
+if ! grep -Fq 'All constraints were met.' timing.twr; then
+    echo "Timing closure not established; inspect $build/timing.twr before generating a bitstream." >&2
+    exit 1
+fi
 bitgen -w -g StartUpClk:JtagClk -g UnusedPin:Pullnone routed.ncd "$top.bit"
 echo "Review $build/timing.twr and routed.par before programming $build/$top.bit"

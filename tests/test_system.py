@@ -124,6 +124,32 @@ class SystemTests(unittest.TestCase):
         self.assertEqual(outputs, [])
         self.assertEqual(completion[:2], (int(Status.INVALID_OPCODE), 1))
 
+    def test_staging_ram_last_instruction_and_replacement(self):
+        # Exercise every staging address with distinct bytes, including escaped
+        # data, then execute the final three slots across the 255-address edge.
+        code = [(99, (index * 0x01020305) & 0xFFFFFFFF) for index in range(256)]
+        value = 0x7D7E0180
+        code[0] = (6, 253)
+        code[253:] = [(1, value), (8, 0), (0, 0)]
+        image = struct.pack("<4sII", b"FPVM", 1, 256)
+        image += b"".join(struct.pack("<II", *instruction) for instruction in code)
+        actions = self.command(UPLOAD, 1, image)
+        actions += self.command(GET_STATUS, 2)
+        actions += self.command(RUN, 3, struct.pack("<I", 100))
+        replacement = compile_source("print(-126)").to_bytes()
+        actions += self.command(UPLOAD, 4, replacement)
+        actions += self.command(RUN, 5, struct.pack("<I", 100))
+        actions += self.command(UPLOAD, 6, image)
+        actions += self.command(RUN, 7, struct.pack("<I", 100))
+        frames, _ = self.simulate(actions)
+        self.reply(frames, 1, UPLOAD)
+        self.assertEqual(struct.unpack("<BBBBIQQ", self.reply(frames, 2, GET_STATUS))[4], 256)
+        for sequence in (3, 7):
+            outputs, completion = self.run_result(frames, sequence)
+            self.assertEqual(outputs, [value])
+            self.assertEqual(completion[:2], (int(Status.HALTED), 4))
+        self.assertEqual(self.run_result(frames, 5)[0], [-126])
+
     def test_shared_programs_and_maximum_image(self):
         path = Path(__file__).parent / "fixtures" / "programs.json"
         fixtures = json.loads(path.read_text())

@@ -1,9 +1,11 @@
 # Atlys bring-up
 
 The repository provides independent heartbeat and UART echo designs and an
-integrated VM design. These are implementation scaffolds verified in digital simulation;
-neither a successful ISE build nor programming or execution on a physical board
-has been recorded. Issues #5 and #8 retain their physical acceptance checks.
+integrated VM design. Digital simulations pass, and all three designs have
+complete ISE builds meeting the 100 MHz clock constraint. Physical programming
+and execution have not yet been recorded. The VM's initial area and timing
+issues were resolved as recorded below. Issues #5 and #8 retain their physical
+acceptance checks.
 
 ## Pin provenance and target
 
@@ -43,7 +45,9 @@ bash boards/atlys/build.sh vm
 The script checks tool availability, invokes XST, NGDBuild, MAP, PAR, TRCE and
 BitGen, and writes artifacts to `build/atlys/<design>/`. Check `synthesis.log`,
 `routed.par`, and `timing.twr`, resolve all errors and review warnings before
-programming. A generated bitstream alone does not establish timing closure.
+programming. The script removes stale bitstreams before rebuilding and requires
+TRCE's successful constraint summary before BitGen; this also catches timing
+failures when TRCE exits with status zero. Review the reports before programming.
 The 10 ns clock period is constrained; asynchronous button/UART inputs enter
 two-flop synchronizers and do not have synchronous external timing relationships.
 The script requests a JTAG startup clock and leaves unused pins unpulled.
@@ -198,3 +202,122 @@ terminal: it still presents license prompts, and closed standard input causes
 repeated prompts. Installation is currently paused before Xilinx EULA
 acceptance, awaiting the user's decision. No ISE tools or bitstreams have been
 installed or generated yet.
+
+### ISE installation completed; activation pending
+
+The user accepted the Xilinx and bundled third-party licenses. The interactive
+WebPACK installation completed successfully under
+`/home/lcubo/.local/share/fpga-python/toolchain/Xilinx/14.7/ISE_DS`.
+About 24 GiB remains free on the toolchain volume. To start the tools:
+
+```sh
+source /home/lcubo/.local/share/fpga-python/toolchain/env.sh
+export LD_LIBRARY_PATH="$FPGA_COMPAT_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+source "$FPGA_TOOLCHAIN_ROOT/Xilinx/14.7/ISE_DS/settings64.sh"
+```
+
+ISE reports release 14.7, build P.20131013. Heartbeat and UART echo passed XST
+synthesis and NGDBuild using the conservative `xc6slx45-2-csg324` target while
+the physical speed grade remains unconfirmed. Preliminary synthesis counts
+were 50 registers / 75 LUTs for heartbeat and 122 registers / 199 LUTs for echo;
+these are not final mapped utilization or timing results.
+
+Both builds stopped at MAP with `Security:9c`: no `ISE` or `WebPack` feature
+version 2013.10 was available (FLEXnet error -5,357). Accepting the installer
+agreements does not supply this activation key. The official
+[AMD licensing site](https://account.amd.com/en/forms/license/license-form.html)
+requires account name/address verification before license generation. A valid
+free WebPACK license must be installed before completing the builds.
+
+The user reports connecting J17 UART, but a subsequent USB and serial-device
+check still found only the Digilent programming interface, with no UART device
+or `/dev/ttyUSB*` / `/dev/ttyACM*`. No bitstream has been generated or programmed;
+physical heartbeat, echo, and Python execution remain unverified.
+
+### Activation and first complete ISE builds
+
+After the user completed AMD verification, a no-charge ISE WebPACK license
+with host ID `ANY` was generated. The user's downloaded `Xilinx.lic` was
+installed privately at `~/.Xilinx/Xilinx.lic` (mode 0600); license contents and
+account details are not repository artifacts. Activation now succeeds.
+
+On Ubuntu 26.04.1 LTS / Linux 7.0.0-38-generic, complete builds for
+`xc6slx45-2-csg324` produced these results:
+
+| Design | Registers | LUTs | Minimum period | 10 ns constraint |
+| --- | ---: | ---: | ---: | --- |
+| Heartbeat | 50 | 74 | 4.323 ns | Met |
+| UART echo | 122 | 165 | 5.581 ns | Met |
+
+Both have zero setup/hold timing score and generated `.bit` files under their
+respective `build/atlys/` directories. Heartbeat bitgen DRC reported no errors
+or warnings. Echo bitgen reported no errors and one `PhysDesignRules:367`
+warning for an unused inferred FIFO RAM output. These results do not establish
+physical LED or UART behavior.
+
+After reconnecting the UART cable, USB enumerated `04e2:1410` (Exar XR21V1410).
+The kernel's `xr_serial` driver created `/dev/ttyUSB0`, also accessible through
+`/dev/serial/by-id/usb-04e2_1410-if00-port0`. Pyserial 3.5 was installed in the
+project virtual environment and the port opened successfully at 115200 8N1,
+without transmitting bytes. A session-local ACL grants the current user access
+to this device; re-enumeration may require reapplying device access. At this
+point the Digilent programming device was disconnected: both USB connections
+are needed for programming followed by serial testing.
+
+The first VM synthesis completed but exceeded capacity: 52,255 LUTs (191%) and
+19,139 registers. The upload frame's many asynchronous read ports caused a
+large register/multiplexer implementation. This requires an RTL memory change
+before the VM can be considered deployable, despite passing simulation.
+
+### VM area and timing closure
+
+The loader now packs received instruction bytes into a 256-by-64-bit staging
+RAM with a synchronous read port, retaining only the fixed header in registers.
+CRC and structural validation still complete before instruction RAM is written.
+The new regression uploads a maximum-size image with escaped bytes, executes
+its last three instruction slots, and checks large/small/large image replacement.
+
+The first area fix alone still missed 100 MHz (17.622 ns minimum period).
+The VM now samples stack operands during FETCH, registers validation and results
+during DECODE, and writes during EXECUTE. No-backpressure simulations produce
+`55` with 141 instructions / 424 cycles, and `15` with 76 instructions / 229
+cycles. Fault precedence and instruction counts remain unchanged. All 63 tests
+pass, including differential VM checks, framed transport, and UART-pin simulation.
+
+The final full ISE build for `xc6slx45-2-csg324` exited successfully:
+
+| Metric | Routed VM result |
+| --- | ---: |
+| Slice registers | 2,485 / 54,576 (4%) |
+| Slice LUTs | 4,718 / 27,288 (17%) |
+| RAMB8BWER | 4 / 232 |
+| Minimum period | 9.690 ns |
+| 10 ns clock constraint | Met |
+| Timing errors / score | 0 / 0 |
+
+Bitgen reported zero DRC errors and six warnings: five unused distributed
+variable-RAM output nets (`PhysDesignRules:367`) and a Spartan-6 RAMB8
+initialization warning (`PhysDesignRules:2410`). The design does not depend on
+power-up RAM data: upload staging and instruction words are written before an
+image becomes executable, and variable reads require initialized flags.
+Physical verification remains necessary.
+
+Generated bitstream SHA256 values (local build artifacts, excluded from Git):
+
+```text
+f54d431c89f010aa3cf1f960167bb03decaf621d63d65bc67e1475d3d27cd91a  heartbeat/atlys_heartbeat.bit
+9410959cb4aba4c49f2d6c77603acf8788c7c2dbb0ff0bd76c11eab1b969b986  uart_echo/atlys_uart_echo.bit
+9fbd4a107b3e57e258ed174128d5a553fa6fa8085145b57b1b7f494043b5428a  vm/atlys_vm.bit
+```
+
+The build script now permits repeated MAP runs, removes stale bitstreams before
+rebuilding, and requires TRCE's successful constraint summary before generating
+a new bitstream. A regression checks that failed or empty timing reports prevent
+BitGen, including removal of an old programming artifact.
+
+At the final connection check, UART remained visible but the Adept programming
+USB device was absent. Reconnect Adept to program the heartbeat first. If only
+one USB cable is available, keep external board power on while moving the cable
+from Adept to J17 after programming; two simultaneous cables are convenient but
+not required. No physical programming, LED observation, binary echo, or Python
+execution has been claimed.

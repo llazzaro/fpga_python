@@ -35,7 +35,7 @@ The first simulation invocation builds the Verilated processor under `build/vm/`
 
 The system tests also compile Python, frame its binary image using the host protocol, pass the bytes through the RTL loader, and decode the resulting output/completion frames. They upload the two examples into the same simulated processor and verify `55` followed by `15`. A board wrapper smoke test repeats both compiled examples through the actual UART RX/TX pins in simulation. Dedicated UART tests exercise every byte value and framing-error recovery.
 
-With no output backpressure at the core interface, the current simulation reports 141 attempted instructions and 283 core cycles for the first example, and 76 instructions and 153 cycles for the second. These are RTL simulation counts, excluding upload and UART serialization. At a hypothetical achieved 100 MHz clock they correspond to 2.83 and 1.53 microseconds; hardware clock closure and timings have not been measured. The serial loader introduces output stalls, so its cycle counts differ.
+With no output backpressure at the core interface, the current simulation reports 141 attempted instructions and 424 core cycles for the first example, and 76 instructions and 229 cycles for the second. These are RTL simulation counts, excluding upload and UART serialization. At a hypothetical achieved 100 MHz clock they correspond to 4.24 and 2.29 microseconds; physical execution timings have not been measured. The serial loader introduces output stalls, so its cycle counts differ.
 
 ## Supported source
 
