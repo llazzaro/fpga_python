@@ -96,6 +96,10 @@ instruction and cycle counts. The first invocation builds the simulator.
 
 ## Supported operations
 
+See the [complete CPython bytecode checklist](docs/bytecode-checklist.md) for
+implemented instructions, missing operations, and the runtime work needed for
+full Python compatibility.
+
 The native CPython core and the custom VM use separate instruction sets and
 image formats. Features in one path do not imply support in the other.
 
