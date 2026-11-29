@@ -72,6 +72,8 @@ module cpython_vm (
                                      pc[2:1] == 2'd1 ? code_line[31:16] :
                                      pc[2:1] == 2'd2 ? code_line[47:32] : code_line[63:48];
     wire [7:0] fetched_operand = fetched_instruction[15:8];
+    wire signed [32:0] difference = {left_value[31],left_value} - {right_value[31],right_value};
+    wire signed [32:0] binary_result = fetched_operand == 8'd10 ? difference : sum;
     wire [7:0] fetched_global = fetched_operand[2:1] == 2'd0 ? globals_map[7:0] :
                                fetched_operand[2:1] == 2'd1 ? globals_map[15:8] :
                                fetched_operand[2:1] == 2'd2 ? globals_map[23:16] : globals_map[31:24];
@@ -79,7 +81,7 @@ module cpython_vm (
     reg [8:0] call_length;
     reg [1:0] call_function_id;
     reg [3:0] decoded_fault;
-    reg signed [31:0] first_local, second_local, decoded_sum, decoded_negative;
+    reg signed [31:0] first_local, second_local, decoded_binary, decoded_negative;
 
     function valid_function;
         input [1:0] identifier;
@@ -163,7 +165,7 @@ module cpython_vm (
                     global_target <= fetched_global;
                     first_local <= fetched_operand[4] ? locals1 : locals0;
                     second_local <= fetched_operand[0] ? locals1 : locals0;
-                    decoded_sum <= sum[31:0];
+                    decoded_binary <= binary_result[31:0];
                     decoded_negative <= negative[31:0];
                     call_function_id <= callable_value[1:0];
                     call_base_line <= function_start[callable_value[1:0]][10:3];
@@ -190,11 +192,11 @@ module cpython_vm (
                             else if (negative[32] != negative[31]) decoded_fault <= OVERFLOW;
                         end
                         BINARY_OP: begin
-                            if (fetched_operand != 0) decoded_fault <= INVALID_OPCODE;
+                            if (fetched_operand != 0 && fetched_operand != 8'd10) decoded_fault <= INVALID_OPCODE;
                             else if (sp < 4'd2) decoded_fault <= STACK_UNDERFLOW;
                             else if (left_type != INTEGER || right_type != INTEGER) decoded_fault <= INVALID_OPCODE;
                             else if ({1'b0,pc} + 10'd12 >= {1'b0,length}) decoded_fault <= INVALID_ADDRESS;
-                            else if (sum[32] != sum[31]) decoded_fault <= OVERFLOW;
+                            else if (binary_result[32] != binary_result[31]) decoded_fault <= OVERFLOW;
                         end
                         LOAD_GLOBAL: begin
                             if (!bundle_active || !fetched_operand[0]) decoded_fault <= INVALID_OPCODE;
@@ -242,7 +244,7 @@ module cpython_vm (
                             stack_type[top_index] <= INTEGER;
                         end
                         BINARY_OP: begin
-                            stack[left_index] <= decoded_sum; stack_type[left_index] <= INTEGER;
+                            stack[left_index] <= decoded_binary; stack_type[left_index] <= INTEGER;
                             sp <= sp - 4'd1; pc <= pc + 9'd12;
                         end
                         LOAD_GLOBAL: begin

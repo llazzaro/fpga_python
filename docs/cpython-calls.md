@@ -74,7 +74,7 @@ See the [hardware evidence](hardware/2026-10-22-calls/README.md).
   remaining operand depth. The callee gets its own operand stack and argument
   locals. A return places the integer into the restored caller's operand stack.
 - The instruction budget and count span the entire call chain. Reset aborts
-  execution and invalidates the image. Addition/negation overflow, invalid metadata,
+  execution and invalidates the image. Arithmetic overflow, invalid metadata,
   unsupported call forms and stack/frame exhaustion produce explicit faults.
 
 Supported globals are static references to the bundled functions. Export

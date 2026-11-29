@@ -27,8 +27,8 @@ answer.
 
 ## What works today
 
-- **Native CPython bytecode:** integer addition and negation, argument loads, returns, and
-  calls between statically defined Python functions.
+- **Native CPython bytecode:** integer addition, subtraction and negation,
+  argument loads, returns, and calls between statically defined Python functions.
 - **Bounded call frames:** nested calls, up to four functions and four active
   frames, with explicit faults when limits are exceeded.
 - **A separate custom VM:** integer variables, addition, comparisons, `while`
@@ -112,6 +112,7 @@ image formats. Features in one path do not imply support in the other.
 | Load an argument | `LOAD_FAST`, `LOAD_FAST_BORROW` | Local slots 0 and 1 |
 | Load two arguments | `LOAD_FAST_LOAD_FAST`, `LOAD_FAST_BORROW_LOAD_FAST_BORROW` | Fused loads of local slots 0 and 1, including repeated slots |
 | Integer addition | `BINARY_OP 0` | Signed 32-bit `+`; overflow produces a fault |
+| Integer subtraction | `BINARY_OP 10` | Signed 32-bit `-`; overflow produces a fault |
 | Integer negation | `UNARY_NEGATIVE` | Signed 32-bit unary `-`; negating `INT_MIN` produces an overflow fault |
 | Resolve a function | `LOAD_GLOBAL` | Static references to functions in the same bundle, with the NULL call sentinel |
 | Call a function | `CALL 2` | Exactly two positional integer arguments |
@@ -204,7 +205,7 @@ The [GitHub Actions workflow](.github/workflows/tests.yml) runs on pushes to
 | Software | Compiler, bytecode formats, reference VM, CLI, transport, and native export; uploads generated fixtures as an artifact |
 | RTL | Native and custom cores, framed loader, UART, board elaboration, and UART-pin simulations |
 
-The suite currently contains **95 tests**. Simulator-dependent tests skip when
+The suite currently contains **101 tests**. Simulator-dependent tests skip when
 their tools are missing locally; CI installs those tools. Physical-board checks
 require hardware and the separate vendor toolchain and are run outside CI.
 

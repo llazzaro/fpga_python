@@ -68,12 +68,12 @@ class CPythonImage:
                 if stack[-1] != 'int':
                     raise ValueError("negation requires an integer operand")
             elif opcode == BINARY_OP:
-                if arg != 0:
-                    raise ValueError("only BINARY_OP 0 (+) is supported")
+                if arg not in (0, 10):
+                    raise ValueError("only BINARY_OP 0 (+) and 10 (-) are supported")
                 if len(stack) < 2:
                     raise ValueError("CPython operand stack underflow")
                 if stack[-2:] != ['int', 'int']:
-                    raise ValueError("addition requires integer operands")
+                    raise ValueError("binary arithmetic requires integer operands")
                 if self.code[pc+2:pc+12] != bytes(10):
                     raise ValueError("BINARY_OP requires five unspecialized CACHE entries")
                 stack[-2:] = ['int']

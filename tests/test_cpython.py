@@ -25,6 +25,40 @@ CALL_SOURCE = (ROOT / 'examples/function_call.py').read_text()
 
 
 class ExportTests(unittest.TestCase):
+    def test_subtraction_preserves_compiler_bytes_and_caches(self):
+        for expression in ('a-b', 'b-a', '(a-b)+b', '-(a-b)'):
+            with self.subTest(expression=expression):
+                source = f'def subtract(a,b): return {expression}'
+                namespace = {}
+                exec(source, namespace)
+                function = namespace['subtract']
+                image = compile_function(source, 'subtract')
+                self.assertEqual(image.code, function.__code__.co_code)
+                self.assertEqual(load_image(image.to_bytes()), image)
+                for instruction in dis.get_instructions(function):
+                    if instruction.opname == 'BINARY_OP':
+                        self.assertEqual(image.code[instruction.offset+2:instruction.offset+12], bytes(10))
+                self.assertIn('BINARY_OP', image.disassemble())
+
+    def test_subtraction_rejects_invalid_modes_stack_tags_and_caches(self):
+        image = compile_function('def subtract(a,b): return a-b', 'subtract')
+        for mode in (1, 5, 23, 255):
+            code = bytearray(image.code)
+            code[5] = mode
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, 'only BINARY_OP'):
+                CPythonImage(bytes(code)).validate()
+        for index in range(6, 16):
+            code = bytearray(image.code)
+            code[index] = 1
+            with self.subTest(cache_byte=index), self.assertRaisesRegex(ValueError, 'CACHE'):
+                CPythonImage(bytes(code)).validate()
+        code = bytes([128, 0, 44, 10]) + bytes(10) + bytes([35, 0])
+        with self.assertRaisesRegex(ValueError, 'underflow'):
+            CPythonImage(code).validate()
+        code = bytes([128, 0, 92, 1]) + bytes(8) + bytes([44, 10]) + bytes(10) + bytes([35, 0])
+        with self.assertRaisesRegex(ValueError, 'integer operands'):
+            CPythonImage(code).validate((0, 255, 255, 255), 1, 8)
+
     def test_unary_negation_preserves_compiler_bytes(self):
         for expression in ('-a', '-b', '-(-a)'):
             with self.subTest(expression=expression):
@@ -173,6 +207,94 @@ class NativeSystemTests(unittest.TestCase):
         self.assertEqual(sum(f.kind==DONE for f in events),1)
         self.assertTrue(all(f.kind==OUTPUT for f in events[:-1]))
         return [struct.unpack('<i',f.payload)[0] for f in events[:-1]],struct.unpack('<BQQ',events[-1].payload)
+
+    def test_subtraction_operand_order_boundaries_overflow_and_repeated_calls(self):
+        minimum, maximum = -(1 << 31), (1 << 31) - 1
+        pairs = [(20, 22), (22, 20), (-7, 12), (7, -12), (0, 0), (-7, -12),
+                 (minimum, 0), (maximum, 0), (minimum, minimum), (maximum, maximum),
+                 (-1, maximum), (-1, minimum), (0, minimum), (minimum, 1),
+                 (maximum, -1), (minimum, maximum), (maximum, minimum), (8, 3)]
+        rng = random.Random(4410)
+        pairs += [(rng.randrange(minimum, maximum+1), rng.randrange(minimum, maximum+1))
+                  for _ in range(40)]
+        for expression in ('a-b', 'b-a'):
+            with self.subTest(expression=expression):
+                source = f'def subtract(a,b): return {expression}'
+                namespace = {}
+                exec(source, namespace)
+                function = namespace['subtract']
+                actions = self.command(UPLOAD, 1, compile_function(source, 'subtract').to_bytes())
+                for seq, (a, b) in enumerate(pairs, 2):
+                    actions += self.command(RUN, seq, struct.pack('<Iii', 100, a, b))
+                frames, _ = self.simulate(actions)
+                self.reply(frames, 1, UPLOAD)
+                for seq, (a, b) in enumerate(pairs, 2):
+                    expected = function(a, b)
+                    self.reply(frames, seq, RUN)
+                    values, done = self.completion(frames, seq)
+                    if minimum <= expected <= maximum:
+                        self.assertEqual((values, done[:2]), ([expected], (0, 4)), (expression, a, b))
+                    else:
+                        self.assertEqual((values, done[:2]), ([], (1, 3)), (expression, a, b))
+
+    def test_subtraction_nested_calls_preserve_operands_and_overflow_recovery(self):
+        source = ('def subtract(a,b): return a-b\n'
+                  'def middle(a,b): return -subtract(b,a)\n'
+                  'def entry(a,b): return a + middle(a,b) - b\n')
+        namespace = {}
+        exec(source, namespace)
+        bundle = compile_module(source)
+        self.assertEqual([f.code for f in bundle.functions],
+                         [namespace[name].__code__.co_code for name in ('subtract', 'middle', 'entry')])
+        pairs = [(8, 3), (-7, 12), (0, 0), (-1000, -22)]
+        actions = self.command(UPLOAD, 1, bundle.to_bytes())
+        for seq, (a, b) in enumerate(pairs, 2):
+            actions += self.command(RUN, seq, struct.pack('<Iii', 100, a, b))
+        actions += self.command(RUN, 6, struct.pack('<Iii', 100, -(1 << 31), 1))
+        actions += self.command(RUN, 7, struct.pack('<Iii', 100, 8, 3))
+        frames, _ = self.simulate(actions)
+        for seq, (a, b) in enumerate(pairs, 2):
+            values, done = self.completion(frames, seq)
+            self.assertEqual((values, done[0]), ([namespace['entry'](a, b)], 0))
+        values, done = self.completion(frames, 6)
+        self.assertEqual((values, done[0]), ([], 1))
+        self.assertEqual(self.completion(frames, 7)[0], [10])
+
+    def test_device_validates_subtraction_modes_stack_tags_and_code_bounds(self):
+        image = compile_function('def subtract(a,b): return a-b', 'subtract')
+        cases = []
+        for mode in (1, 5, 23, 255):
+            code = bytearray(image.code)
+            code[5] = mode
+            raw = struct.pack('<4sII', b'CP14', VERSION_WORD, len(code))
+            cases.append((raw + code + bytes(-len(code) % 8), 2))
+        for code, status in ((bytes([128, 0, 44, 10, 35, 0]), 4),
+                             (bytes([128, 0, 87, 1, 44, 10, 35, 0]), 3)):
+            raw = struct.pack('<4sII', b'CP14', VERSION_WORD, len(code))
+            cases.append((raw + code + bytes(-len(code) % 8), status))
+        bundle = compile_module('def subtract(a,b): return a-b\ndef entry(a,b): return subtract(a,b)')
+        raw = bytearray(bundle.to_bytes())
+        entry_start = 12 + struct.unpack_from('<H', raw, 28)[0]
+        # LOAD_GLOBAL leaves FUNCTION/NULL on top; subtraction must reject them.
+        raw[entry_start + 12:entry_start + 14] = bytes([44, 10])
+        cases.append((raw, 2))
+        actions = []
+        for index, (raw, _) in enumerate(cases):
+            actions += self.command(UPLOAD, index * 2 + 1, raw)
+            actions += self.command(RUN, index * 2 + 2, struct.pack('<Iii', 100, 8, 3))
+        seq = len(cases) * 2 + 1
+        actions += self.command(RESET, seq)
+        actions += self.command(UPLOAD, seq + 1, image.to_bytes())
+        actions += self.command(RUN, seq + 2, struct.pack('<Iii', 3, 8, 3))
+        actions += self.command(RUN, seq + 3, struct.pack('<Iii', 100, 8, 3))
+        frames, _ = self.simulate(actions)
+        for index, (_, status) in enumerate(cases):
+            values, done = self.completion(frames, index * 2 + 2)
+            self.assertEqual((values, done[0]), ([], status))
+        values, done = self.completion(frames, seq + 2)
+        self.assertEqual((values, done[:2]), ([], (7, 3)))
+        values, done = self.completion(frames, seq + 3)
+        self.assertEqual((values, done[:2]), ([5], (0, 4)))
 
     def test_unary_negation_repeated_calls_boundaries_and_overflow(self):
         for expression, slot in (('-a', 0), ('-b', 1), ('-(-a)', 0)):
@@ -454,7 +576,8 @@ def entry(a,b): return second(a,b)+a
 
     def test_native_reset_aborts_return_under_backpressure(self):
         for image in [compile_function(SOURCE).to_bytes(),compile_module(CALL_SOURCE).to_bytes(),
-                      compile_function('def add(a,b): return -a').to_bytes()]:
+                      compile_function('def add(a,b): return -a').to_bytes(),
+                      compile_function('def add(a,b): return a-b').to_bytes()]:
             with self.subTest(magic=image[:4]):
                 actions=self.command(UPLOAD,1,image)
                 actions += [('ready',0)] + self.command(RUN,2,struct.pack('<Iii',100,20,22))
@@ -483,6 +606,14 @@ def entry(a,b): return second(a,b)+a
 
 @unittest.skipUnless(shutil.which('iverilog') and shutil.which('vvp'), 'requires Icarus Verilog')
 class NativeBoardTests(unittest.TestCase):
+    def test_subtraction_through_uart_pins(self):
+        source = (ROOT / 'examples/subtract.py').read_text()
+        image = compile_function(source, 'subtract').to_bytes()
+        commands = [(UPLOAD, image), (RUN, struct.pack('<Iii', 100, 20, 22)),
+                    (RUN, struct.pack('<Iii', 100, -7, 12)),
+                    (RUN, struct.pack('<Iii', 100, -1, (1 << 31) - 1))]
+        self.check_uart(commands, [-2, -19, -(1 << 31)], [4, 4, 4])
+
     def test_unary_negation_through_uart_pins(self):
         source = (ROOT / 'examples/negate.py').read_text()
         image = compile_function(source, 'negate').to_bytes()

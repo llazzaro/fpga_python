@@ -58,13 +58,14 @@ The initial domain is two positional signed 32-bit integer arguments, two local
 slots and a four-entry integer stack for single-function CP14 images. Function
 bundles add up to four functions/active frames and eight tagged operand entries
 per frame; see [the call contract](cpython-calls.md). The host rejects non-integer arguments,
-booleans and out-of-range values. Addition and negation overflow return `OVERFLOW`, without
+booleans and out-of-range values. Arithmetic overflow returns `OVERFLOW`, without
 wrapping. This is an explicitly bounded integer execution subset, not CPython's
 arbitrary-precision object runtime.
 
 Supported native instructions are `RESUME 0`, `NOP`, `LOAD_FAST`,
-`LOAD_FAST_BORROW`, the two fused local-load variants, `BINARY_OP 0` and
-`UNARY_NEGATIVE` and `RETURN_VALUE`. Bundles additionally support statically resolved `LOAD_GLOBAL`
+`LOAD_FAST_BORROW`, the two fused local-load variants, `BINARY_OP 0` (addition),
+`BINARY_OP 10` (subtraction), `UNARY_NEGATIVE` and `RETURN_VALUE`.
+Bundles additionally support statically resolved `LOAD_GLOBAL`
 and positional `CALL 2`. Export rejects unsupported operations, local slots, closures,
 generators/coroutines, malformed cache layout and invalid stack use. The FPGA
 independently checks opcode, local index, stack bounds, code bounds, arithmetic
@@ -74,6 +75,38 @@ native/keyword calls, loops, heap allocation and FastAPI are future work.
 `cpython_vm.v` is an FPGA bytecode processor; no MicroBlaze or CPU running the
 CPython C interpreter is involved. The host validates and packages bytecode,
 uploads it and displays the FPGA's returned integer.
+
+## Integer subtraction
+
+The native core executes `BINARY_OP 10` (`NB_SUBTRACT`) on two signed 32-bit
+integers in left-minus-right order:
+
+```python
+def subtract(a, b):
+    return a - b
+```
+
+```sh
+.venv/bin/fpga-python cpython-compile examples/subtract.py --function subtract -o build/subtract.cp14
+.venv/bin/python -m sim.run_cpython examples/subtract.py --function subtract --a 20 --b 22
+```
+
+The simulation returns `-2`. Subtraction consumes two operands and pushes one
+integer result. Like addition, it advances over five unchanged inline cache
+entries and counts as one instruction. Both paths register a signed 33-bit
+result and its overflow decision in DECODE before the EXECUTE stack write.
+Out-of-range differences return `OVERFLOW` without wrapping, including
+`0 - INT_MIN`, `INT_MIN - 1`, and `INT_MAX - (-1)`.
+
+Only `BINARY_OP` arguments 0 and 10 are accepted. In-place subtraction,
+arbitrary-precision results, overloaded operators and other numeric types are
+not supported. Host validation requires the same zero-filled cache layout for
+both arithmetic modes; the device independently checks modes, tags, stack
+depth and code bounds. Regression coverage includes exact compiler-byte
+preservation, boundaries, operand order, randomized differential calls, nested
+calls, fault/reset recovery and UART-pin simulation. Subtraction has simulation
+and lint verification; new routed timing and physical-board verification remain
+pending. Rebuild the native bitstream to use subtraction on hardware.
 
 ## Integer negation
 

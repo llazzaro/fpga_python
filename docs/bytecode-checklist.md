@@ -22,7 +22,7 @@ The implemented decoder is in [`rtl/cpython_vm.v`](../rtl/cpython_vm.v); the
 host validator is in [`src/fpga_python/cpython.py`](../src/fpga_python/cpython.py).
 Current limits are two integer argument locals, 256 code bytes per function,
 four bundled functions, four active frames, and four operand entries for a
-single-function image or eight per bundled frame. Addition and negation overflow fault;
+single-function image or eight per bundled frame. Addition, subtraction and negation overflow fault;
 Python's arbitrary-precision integer behavior is not implemented.
 
 ## Inventory summary
@@ -85,7 +85,7 @@ and differential tests against CPython, not just a decoder case.
 - [x] `UNARY_NEGATIVE` (41) — **Partial:** zero operand, signed 32-bit integers only; negating `INT_MIN` faults. Generic numeric dispatch and arbitrary-precision results are missing.
 - [ ] `UNARY_NOT` (42)
 - [ ] `WITH_EXCEPT_START` (43)
-- [x] `BINARY_OP` (44) — Partial: argument 0 (`+`) on signed 32-bit integers only; overflow faults.
+- [x] `BINARY_OP` (44) — Partial: arguments 0 (`+`) and 10 (`-`) on signed 32-bit integers only; overflow faults.
 - [ ] `BUILD_INTERPOLATION` (45)
 - [ ] `BUILD_LIST` (46)
 - [ ] `BUILD_MAP` (47)
@@ -179,8 +179,8 @@ Checking an instruction name above does not complete all of its operand modes.
 
 ### BINARY_OP modes
 
-The argument selects the operation. Current integer addition is checked as
-partial; none of the generic Python numeric protocols are complete.
+The argument selects the operation. Integer addition and subtraction are checked
+as partial; none of the generic Python numeric protocols are complete.
 
 - [x] `NB_ADD` / `+` (argument 0) — **Partial:** signed 32-bit integers only.
 - [ ] `NB_AND` / `&` (argument 1)
@@ -192,7 +192,7 @@ partial; none of the generic Python numeric protocols are complete.
 - [ ] `NB_OR` / `|` (argument 7)
 - [ ] `NB_POWER` / `**` (argument 8)
 - [ ] `NB_RSHIFT` / `>>` (argument 9)
-- [ ] `NB_SUBTRACT` / `-` (argument 10)
+- [x] `NB_SUBTRACT` / `-` (argument 10) — **Partial:** signed 32-bit integers only.
 - [ ] `NB_TRUE_DIVIDE` / `/` (argument 11)
 - [ ] `NB_XOR` / `^` (argument 12)
 - [ ] `NB_INPLACE_ADD` / `+=` (argument 13)
@@ -437,7 +437,7 @@ small fixed capacities are much narrower than a general runtime.
 
 ### Objects and memory
 
-- [x] Represent signed 32-bit integer operands and detect addition/negation overflow.
+- [x] Represent signed 32-bit integer operands and detect addition/subtraction/negation overflow.
 - [ ] Implement general object values and type identity, including `None`,
   booleans, arbitrary-precision integers, floats, complex values, Unicode,
   bytes/bytearray, tuples, lists, dictionaries, sets/frozensets, slices,
@@ -483,7 +483,7 @@ small fixed capacities are much narrower than a general runtime.
   the pinned CPython interpreter across normal and error cases.
 - [ ] Exercise the implementation in RTL and the integrated loader/UART path;
   obtain physical evidence for hardware-specific changes.
-- [ ] Expand beyond the current 95-test bounded-subset suite to applicable
+- [ ] Expand beyond the current 101-test bounded-subset suite to applicable
   CPython regression tests, recording skips and platform exclusions explicitly.
 - [ ] Update this checklist and runtime contracts whenever a supported subset
   changes; never mark generic semantics complete from a single integer example.
