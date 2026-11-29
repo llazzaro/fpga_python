@@ -18,7 +18,7 @@ module cpython_vm (
     output reg [31:0] instruction_count, cycle_count,
     output reg [8:0] pc
 );
-    localparam FETCH=2'd0, DECODE=2'd1, EXECUTE=2'd2, RETURN_WAIT=2'd3;
+    localparam FETCH=3'd0, DECODE=3'd1, EXECUTE=3'd2, RETURN_WAIT=3'd3, MULTIPLY=3'd4;
     localparam HALTED=4'd0, OVERFLOW=4'd1, INVALID_OPCODE=4'd2,
                INVALID_ADDRESS=4'd3, STACK_UNDERFLOW=4'd4,
                STACK_OVERFLOW=4'd5, TIMEOUT=4'd7, INVALID_IMAGE=4'd8;
@@ -30,7 +30,7 @@ module cpython_vm (
     (* ram_style = "block" *) reg [63:0] code_memory [0:255];
     reg [63:0] code_line;
     reg [7:0] opcode;
-    reg [1:0] state;
+    reg [2:0] state;
     reg [8:0] length;
     reg [31:0] budget;
     reg signed [31:0] locals0, locals1;
@@ -82,6 +82,14 @@ module cpython_vm (
     reg [1:0] call_function_id;
     reg [3:0] decoded_fault;
     reg signed [31:0] first_local, second_local, decoded_binary, decoded_negative;
+    reg decoded_multiply;
+    reg [63:0] product, multiplicand;
+    reg [31:0] multiplier;
+    reg [4:0] multiply_bit;
+    // Bits 0..30 add their shifted contribution; bit 31 has negative weight
+    // in the signed multiplier. Keep every product bit until overflow checks.
+    wire [63:0] next_product = !multiplier[0] ? product :
+                              multiply_bit == 5'd31 ? product - multiplicand : product + multiplicand;
 
     function valid_function;
         input [1:0] identifier;
@@ -131,6 +139,8 @@ module cpython_vm (
             instruction_count <= 0; cycle_count <= 0; pc <= 0; sp <= 0;
             length <= 0; budget <= 0; locals0 <= 0; locals1 <= 0; state <= FETCH;
             opcode <= 0;
+            product <= 0; multiplicand <= 0; multiplier <= 0; multiply_bit <= 0;
+            decoded_multiply <= 0;
             frame_level <= 0; current_function <= 0; bundle_active <= 0;
             code_base_line <= 0; bundle_bytes <= 0;
         end else if (start && !busy) begin
@@ -167,6 +177,7 @@ module cpython_vm (
                     second_local <= fetched_operand[0] ? locals1 : locals0;
                     decoded_binary <= binary_result[31:0];
                     decoded_negative <= negative[31:0];
+                    decoded_multiply <= fetched_operand == 8'd5;
                     call_function_id <= callable_value[1:0];
                     call_base_line <= function_start[callable_value[1:0]][10:3];
                     call_length <= function_length[callable_value[1:0]][8:0];
@@ -192,11 +203,13 @@ module cpython_vm (
                             else if (negative[32] != negative[31]) decoded_fault <= OVERFLOW;
                         end
                         BINARY_OP: begin
-                            if (fetched_operand != 0 && fetched_operand != 8'd10) decoded_fault <= INVALID_OPCODE;
+                            if (fetched_operand != 0 && fetched_operand != 8'd5 && fetched_operand != 8'd10)
+                                decoded_fault <= INVALID_OPCODE;
                             else if (sp < 4'd2) decoded_fault <= STACK_UNDERFLOW;
                             else if (left_type != INTEGER || right_type != INTEGER) decoded_fault <= INVALID_OPCODE;
                             else if ({1'b0,pc} + 10'd12 >= {1'b0,length}) decoded_fault <= INVALID_ADDRESS;
-                            else if (binary_result[32] != binary_result[31]) decoded_fault <= OVERFLOW;
+                            else if (fetched_operand != 8'd5 && binary_result[32] != binary_result[31])
+                                decoded_fault <= OVERFLOW;
                         end
                         LOAD_GLOBAL: begin
                             if (!bundle_active || !fetched_operand[0]) decoded_fault <= INVALID_OPCODE;
@@ -244,8 +257,15 @@ module cpython_vm (
                             stack_type[top_index] <= INTEGER;
                         end
                         BINARY_OP: begin
-                            stack[left_index] <= decoded_binary; stack_type[left_index] <= INTEGER;
-                            sp <= sp - 4'd1; pc <= pc + 9'd12;
+                            pc <= pc + 9'd12;
+                            if (decoded_multiply) begin
+                                product <= 0; multiplicand <= {{32{left_value[31]}},left_value};
+                                multiplier <= right_value; multiply_bit <= 0;
+                                state <= MULTIPLY;
+                            end else begin
+                                stack[left_index] <= decoded_binary; stack_type[left_index] <= INTEGER;
+                                sp <= sp - 4'd1;
+                            end
                         end
                         LOAD_GLOBAL: begin
                             stack[push_index] <= {24'd0,global_target}; stack_type[push_index] <= FUNCTION;
@@ -277,6 +297,20 @@ module cpython_vm (
                         end
                         default: finish(INVALID_OPCODE);
                     endcase
+                end
+                MULTIPLY: begin
+                    if (multiply_bit == 5'd31) begin
+                        if (next_product[63:31] != {33{next_product[31]}}) finish(OVERFLOW);
+                        else begin
+                            stack[left_index] <= next_product[31:0]; stack_type[left_index] <= INTEGER;
+                            sp <= sp - 4'd1; state <= FETCH;
+                        end
+                    end else begin
+                        product <= next_product;
+                        multiplicand <= multiplicand << 1;
+                        multiplier <= multiplier >> 1;
+                        multiply_bit <= multiply_bit + 5'd1;
+                    end
                 end
                 RETURN_WAIT: if (out_ready) finish(HALTED);
                 default: finish(INVALID_IMAGE);

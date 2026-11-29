@@ -64,7 +64,8 @@ arbitrary-precision object runtime.
 
 Supported native instructions are `RESUME 0`, `NOP`, `LOAD_FAST`,
 `LOAD_FAST_BORROW`, the two fused local-load variants, `BINARY_OP 0` (addition),
-`BINARY_OP 10` (subtraction), `UNARY_NEGATIVE` and `RETURN_VALUE`.
+`BINARY_OP 5` (multiplication), `BINARY_OP 10` (subtraction), `UNARY_NEGATIVE`
+and `RETURN_VALUE`.
 Bundles additionally support statically resolved `LOAD_GLOBAL`
 and positional `CALL 2`. Export rejects unsupported operations, local slots, closures,
 generators/coroutines, malformed cache layout and invalid stack use. The FPGA
@@ -75,6 +76,48 @@ native/keyword calls, loops, heap allocation and FastAPI are future work.
 `cpython_vm.v` is an FPGA bytecode processor; no MicroBlaze or CPU running the
 CPython C interpreter is involved. The host validates and packages bytecode,
 uploads it and displays the FPGA's returned integer.
+
+## Integer multiplication
+
+The native core executes `BINARY_OP 5` (`NB_MULTIPLY`) on signed 32-bit integers:
+
+```python
+def multiply(a, b):
+    return a * b
+```
+
+```sh
+.venv/bin/fpga-python cpython-compile examples/multiply.py --function multiply -o build/multiply.cp14
+.venv/bin/python -m sim.run_cpython examples/multiply.py --function multiply --a -7 --b 12
+```
+
+The simulation returns `-84`. Multiplication preserves the five inline cache
+entries and consumes one instruction from the budget. A 32-step shift/add
+operation adds **32 core cycles** to the normal instruction path. It retains a
+64-bit product, including the signed multiplier's negative-weight top bit,
+and checks that the final result is the sign extension of a signed 32-bit
+integer before changing the operand stack. Overflow returns `OVERFLOW`
+without output or a partial stack result. In particular, `65536 * 65536`
+overflows even though its low 32 bits are zero; `INT_MIN * 1` succeeds and
+`INT_MIN * (-1)` overflows.
+
+Operand validation remains registered in DECODE. EXECUTE counts the instruction
+once and initializes the multiplier; the core stays busy during all 32 steps.
+Budget checks resume at the next instruction boundary. Reset aborts an active
+multiply and discards its partial state. Completed results retain the existing
+output-backpressure behavior.
+
+The implementation uses a 64-bit accumulator, shifted multiplicand, multiplier
+register and an add/subtract path rather than a combinational `*` operator.
+It does not require a full 32-by-32 multiplication in one cycle. Actual resource
+mapping and timing still need vendor synthesis and routing; no new DSP/LUT
+counts or achievable clock period are claimed. Regressions cover signed
+boundaries, all multiplier bit positions, random inputs, nested/mixed arithmetic,
+instruction budgets, malformed input, UART-pin simulation, and resets before,
+during and just before completion. New physical-board verification remains
+pending; rebuild the native bitstream before using this instruction on hardware.
+In-place multiplication, sequence repetition and arbitrary-precision values
+remain unsupported.
 
 ## Integer subtraction
 
@@ -98,7 +141,7 @@ result and its overflow decision in DECODE before the EXECUTE stack write.
 Out-of-range differences return `OVERFLOW` without wrapping, including
 `0 - INT_MIN`, `INT_MIN - 1`, and `INT_MAX - (-1)`.
 
-Only `BINARY_OP` arguments 0 and 10 are accepted. In-place subtraction,
+Only `BINARY_OP` arguments 0, 5 and 10 are accepted. In-place subtraction,
 arbitrary-precision results, overloaded operators and other numeric types are
 not supported. Host validation requires the same zero-filled cache layout for
 both arithmetic modes; the device independently checks modes, tags, stack

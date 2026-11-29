@@ -25,6 +25,20 @@ CALL_SOURCE = (ROOT / 'examples/function_call.py').read_text()
 
 
 class ExportTests(unittest.TestCase):
+    def test_multiplication_preserves_compiler_bytes_and_caches(self):
+        for expression in ('a*b', 'b*a', 'a*(a-b)', '-(a*b)'):
+            with self.subTest(expression=expression):
+                source = f'def multiply(a,b): return {expression}'
+                namespace = {}
+                exec(source, namespace)
+                function = namespace['multiply']
+                image = compile_function(source, 'multiply')
+                self.assertEqual(image.code, function.__code__.co_code)
+                self.assertEqual(load_image(image.to_bytes()), image)
+                for instruction in dis.get_instructions(function):
+                    if instruction.opname == 'BINARY_OP':
+                        self.assertEqual(image.code[instruction.offset+2:instruction.offset+12], bytes(10))
+
     def test_subtraction_preserves_compiler_bytes_and_caches(self):
         for expression in ('a-b', 'b-a', '(a-b)+b', '-(a-b)'):
             with self.subTest(expression=expression):
@@ -40,24 +54,26 @@ class ExportTests(unittest.TestCase):
                         self.assertEqual(image.code[instruction.offset+2:instruction.offset+12], bytes(10))
                 self.assertIn('BINARY_OP', image.disassemble())
 
-    def test_subtraction_rejects_invalid_modes_stack_tags_and_caches(self):
-        image = compile_function('def subtract(a,b): return a-b', 'subtract')
-        for mode in (1, 5, 23, 255):
-            code = bytearray(image.code)
-            code[5] = mode
-            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, 'only BINARY_OP'):
-                CPythonImage(bytes(code)).validate()
-        for index in range(6, 16):
-            code = bytearray(image.code)
-            code[index] = 1
-            with self.subTest(cache_byte=index), self.assertRaisesRegex(ValueError, 'CACHE'):
-                CPythonImage(bytes(code)).validate()
-        code = bytes([128, 0, 44, 10]) + bytes(10) + bytes([35, 0])
-        with self.assertRaisesRegex(ValueError, 'underflow'):
-            CPythonImage(code).validate()
-        code = bytes([128, 0, 92, 1]) + bytes(8) + bytes([44, 10]) + bytes(10) + bytes([35, 0])
-        with self.assertRaisesRegex(ValueError, 'integer operands'):
-            CPythonImage(code).validate((0, 255, 255, 255), 1, 8)
+    def test_binary_arithmetic_rejects_invalid_modes_stack_tags_and_caches(self):
+        for expression in ('a-b', 'a*b'):
+            image = compile_function(f'def arithmetic(a,b): return {expression}', 'arithmetic')
+            binary_mode = image.code[5]
+            for mode in (1, 18, 23, 255):
+                code = bytearray(image.code)
+                code[5] = mode
+                with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, 'only BINARY_OP'):
+                    CPythonImage(bytes(code)).validate()
+            for index in range(6, 16):
+                code = bytearray(image.code)
+                code[index] = 1
+                with self.subTest(cache_byte=index), self.assertRaisesRegex(ValueError, 'CACHE'):
+                    CPythonImage(bytes(code)).validate()
+            code = bytes([128, 0, 44, binary_mode]) + bytes(10) + bytes([35, 0])
+            with self.assertRaisesRegex(ValueError, 'underflow'):
+                CPythonImage(code).validate()
+            code = bytes([128, 0, 92, 1]) + bytes(8) + bytes([44, binary_mode]) + bytes(10) + bytes([35, 0])
+            with self.assertRaisesRegex(ValueError, 'integer operands'):
+                CPythonImage(code).validate((0, 255, 255, 255), 1, 8)
 
     def test_unary_negation_preserves_compiler_bytes(self):
         for expression in ('-a', '-b', '-(-a)'):
@@ -135,7 +151,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(image.code, compile_function(SOURCE).code)
 
     def test_unsupported_functions_and_version_fail_explicitly(self):
-        for source in ("def add(a,b): return a*b", "def add(a,b): return str(a)",
+        for source in ("def add(a,b): return a/b", "def add(a,b): return str(a)",
                        "def add(a,b,c): return a+b", "async def add(a,b): return a+b",
                        "def add(a,b):\n c=a+b\n return c", "def other(a,b): return a+b"):
             with self.subTest(source=source), self.assertRaises(ValueError):
@@ -208,6 +224,92 @@ class NativeSystemTests(unittest.TestCase):
         self.assertTrue(all(f.kind==OUTPUT for f in events[:-1]))
         return [struct.unpack('<i',f.payload)[0] for f in events[:-1]],struct.unpack('<BQQ',events[-1].payload)
 
+    def test_multiplication_full_width_boundaries_and_repeated_calls(self):
+        minimum, maximum = -(1 << 31), (1 << 31) - 1
+        pairs = [(0, 0), (minimum, 0), (0, minimum), (minimum, 1), (1, minimum),
+                 (minimum, -1), (-1, minimum), (maximum, 1), (maximum, -1),
+                 (-7, 12), (7, -12), (-7, -12), (46340, 46340), (46341, 46341),
+                 (-46340, 46340), (-46341, 46341), (65536, 65536), (-65536, 65536),
+                 (minimum, minimum), (maximum, maximum), (8, 3)]
+        # Exercise each multiplier bit, including products whose low 32 bits
+        # look in range while the retained high bits prove overflow.
+        pairs += [(1, 1 << bit) for bit in range(31)]
+        pairs += [(4, -(1 << bit)) for bit in range(31)]
+        rng = random.Random(445)
+        pairs += [(rng.randrange(-30000, 30001), rng.randrange(-30000, 30001))
+                  for _ in range(30)]
+        pairs += [(rng.randrange(minimum, maximum+1), rng.randrange(minimum, maximum+1))
+                  for _ in range(30)]
+        source = (ROOT / 'examples/multiply.py').read_text()
+        namespace = {}
+        exec(source, namespace)
+        actions = self.command(UPLOAD, 1, compile_function(source, 'multiply').to_bytes())
+        for seq, (a, b) in enumerate(pairs, 2):
+            actions += self.command(RUN, seq, struct.pack('<Iii', 100, a, b))
+        frames, _ = self.simulate(actions)
+        self.reply(frames, 1, UPLOAD)
+        for seq, (a, b) in enumerate(pairs, 2):
+            expected = namespace['multiply'](a, b)
+            self.reply(frames, seq, RUN)
+            values, done = self.completion(frames, seq)
+            if minimum <= expected <= maximum:
+                self.assertEqual((values, done[:2]), ([expected], (0, 4)), (a, b))
+            else:
+                self.assertEqual((values, done[:2]), ([], (1, 3)), (a, b))
+
+    def test_multiplication_nested_calls_and_mixed_arithmetic(self):
+        source = ('def multiply(a,b): return a*b\n'
+                  'def middle(a,b): return -multiply(b,a)\n'
+                  'def entry(a,b): return a + middle(a,b) - b\n')
+        namespace = {}
+        exec(source, namespace)
+        bundle = compile_module(source)
+        self.assertEqual([f.code for f in bundle.functions],
+                         [namespace[name].__code__.co_code for name in ('multiply', 'middle', 'entry')])
+        pairs = [(8, 3), (-7, 12), (0, 0), (-1000, -22)]
+        actions = self.command(UPLOAD, 1, bundle.to_bytes())
+        for seq, (a, b) in enumerate(pairs, 2):
+            actions += self.command(RUN, seq, struct.pack('<Iii', 100, a, b))
+        actions += self.command(RUN, 6, struct.pack('<Iii', 100, 46341, 46341))
+        actions += self.command(RUN, 7, struct.pack('<Iii', 100, 8, 3))
+        frames, _ = self.simulate(actions)
+        for seq, (a, b) in enumerate(pairs, 2):
+            values, done = self.completion(frames, seq)
+            self.assertEqual((values, done[0]), ([namespace['entry'](a, b)], 0))
+        values, done = self.completion(frames, 6)
+        self.assertEqual((values, done[0]), ([], 1))
+        self.assertEqual(self.completion(frames, 7)[0], [-19])
+
+    def test_device_validates_multiplication_and_counts_one_instruction(self):
+        image = compile_function('def multiply(a,b): return a*b', 'multiply')
+        cases = []
+        for code, status in ((bytes([128, 0, 44, 5, 35, 0]), 4),
+                             (bytes([128, 0, 87, 1, 44, 5, 35, 0]), 3)):
+            raw = struct.pack('<4sII', b'CP14', VERSION_WORD, len(code))
+            cases.append((raw + code + bytes(-len(code) % 8), status))
+        bundle = compile_module('def multiply(a,b): return a*b\ndef entry(a,b): return multiply(a,b)')
+        raw = bytearray(bundle.to_bytes())
+        entry_start = 12 + struct.unpack_from('<H', raw, 28)[0]
+        raw[entry_start + 12:entry_start + 14] = bytes([44, 5])
+        cases.append((raw, 2))
+        actions = []
+        for index, (raw, _) in enumerate(cases):
+            actions += self.command(UPLOAD, index * 2 + 1, raw)
+            actions += self.command(RUN, index * 2 + 2, struct.pack('<Iii', 100, 8, 3))
+        actions += self.command(RESET, 7)
+        actions += self.command(UPLOAD, 8, image.to_bytes())
+        # Budget 3 allows the whole multiplication, but not RETURN_VALUE.
+        actions += self.command(RUN, 9, struct.pack('<Iii', 3, 8, 3))
+        actions += self.command(RUN, 10, struct.pack('<Iii', 4, 8, 3))
+        frames, _ = self.simulate(actions)
+        for index, (_, status) in enumerate(cases):
+            values, done = self.completion(frames, index * 2 + 2)
+            self.assertEqual((values, done[0]), ([], status))
+        values, done = self.completion(frames, 9)
+        self.assertEqual((values, done[:2]), ([], (7, 3)))
+        values, done = self.completion(frames, 10)
+        self.assertEqual((values, done[:2]), ([24], (0, 4)))
+
     def test_subtraction_operand_order_boundaries_overflow_and_repeated_calls(self):
         minimum, maximum = -(1 << 31), (1 << 31) - 1
         pairs = [(20, 22), (22, 20), (-7, 12), (7, -12), (0, 0), (-7, -12),
@@ -263,7 +365,7 @@ class NativeSystemTests(unittest.TestCase):
     def test_device_validates_subtraction_modes_stack_tags_and_code_bounds(self):
         image = compile_function('def subtract(a,b): return a-b', 'subtract')
         cases = []
-        for mode in (1, 5, 23, 255):
+        for mode in (1, 18, 23, 255):
             code = bytearray(image.code)
             code[5] = mode
             raw = struct.pack('<4sII', b'CP14', VERSION_WORD, len(code))
@@ -577,7 +679,8 @@ def entry(a,b): return second(a,b)+a
     def test_native_reset_aborts_return_under_backpressure(self):
         for image in [compile_function(SOURCE).to_bytes(),compile_module(CALL_SOURCE).to_bytes(),
                       compile_function('def add(a,b): return -a').to_bytes(),
-                      compile_function('def add(a,b): return a-b').to_bytes()]:
+                      compile_function('def add(a,b): return a-b').to_bytes(),
+                      compile_function('def add(a,b): return a*b').to_bytes()]:
             with self.subTest(magic=image[:4]):
                 actions=self.command(UPLOAD,1,image)
                 actions += [('ready',0)] + self.command(RUN,2,struct.pack('<Iii',100,20,22))
@@ -606,6 +709,92 @@ def entry(a,b): return second(a,b)+a
 
 @unittest.skipUnless(shutil.which('iverilog') and shutil.which('vvp'), 'requires Icarus Verilog')
 class NativeBoardTests(unittest.TestCase):
+    def test_reset_during_multiplication_discards_partial_product(self):
+        image = compile_function('def multiply(a,b): return a*b', 'multiply')
+        padded = image.code + bytes(-len(image.code) % 8)
+        loads = []
+        for address in range(len(padded) // 8):
+            low, high = struct.unpack_from('<II', padded, address * 8)
+            loads.append(f"write_line(8'd{address},32'h{low:08x},32'h{high:08x});")
+        bench = '''
+`timescale 1ns/1ps
+module multiply_reset_test;
+reg clk=0, reset=1, start=0, load_we=0, out_ready=0;
+reg [7:0] load_addr=0;
+reg [31:0] load_opcode=0, load_operand=0;
+reg signed [31:0] arg0=0, arg1=0;
+wire out_valid, busy, done;
+wire signed [31:0] out_data;
+wire [3:0] status;
+wire [31:0] instruction_count, cycle_count;
+wire [8:0] pc;
+integer delay_index;
+always #5 clk=~clk;
+cpython_vm dut(clk,reset,start,load_we,load_addr,load_opcode,load_operand,
+               9'd18,32'd4,1'b0,arg0,arg1,out_ready,out_valid,out_data,
+               busy,done,status,instruction_count,cycle_count,pc);
+task write_line;
+ input [7:0] address; input [31:0] low, high;
+ begin
+  load_addr=address;load_opcode=low;load_operand=high;load_we=1;
+  @(negedge clk);load_we=0;
+ end
+endtask
+task launch;
+ input signed [31:0] a,b;
+ begin arg0=a;arg1=b;start=1;@(negedge clk);start=0;end
+endtask
+initial begin
+ repeat(3) @(negedge clk);reset=0;
+ LOADS
+ // Abort before the first step, in the middle, and before the final step.
+ for(delay_index=0;delay_index<=31;delay_index=delay_index+1) begin
+  if(delay_index==0 || delay_index==15 || delay_index==31) begin
+   launch(46341,46341);
+   wait(dut.state==dut.MULTIPLY);@(negedge clk);
+   repeat(delay_index) @(negedge clk);
+   if(!busy || done || out_valid || instruction_count!=3 || dut.sp!=2 || dut.stack[0]!=46341)
+    $fatal(1,"partial multiplication changed visible state");
+   reset=1;@(negedge clk);reset=0;
+   if(busy || done || out_valid || instruction_count!=0 || status!=0)
+    $fatal(1,"reset did not abort multiplication");
+   launch(-7,12);
+   wait(out_valid || done);@(negedge clk);
+   if(!out_valid || out_data!=-84 || instruction_count!=4 || status!=0)
+    $fatal(1,"multiplication did not recover after reset");
+   // Check a stable returned result under backpressure.
+   repeat(5) begin
+    @(negedge clk);
+    if(!out_valid || out_data!=-84 || instruction_count!=4)
+     $fatal(1,"result changed under backpressure");
+   end
+   out_ready=1;@(negedge clk);out_ready=0;
+   if(busy || !done) $fatal(1,"completion handshake failed");
+  end
+ end
+ $finish;
+end
+initial begin #100000; $fatal(1,"multiplication test timed out");end
+endmodule
+'''.replace('LOADS', '\n'.join(loads))
+        with tempfile.TemporaryDirectory() as directory:
+            testbench = Path(directory) / 'test.v'
+            testbench.write_text(bench)
+            executable = Path(directory) / 'sim'
+            subprocess.run(['iverilog', '-g2001', '-Wall', '-s', 'multiply_reset_test',
+                            '-o', str(executable), str(testbench), str(ROOT / 'rtl/cpython_vm.v')],
+                           capture_output=True, text=True, check=True)
+            result = subprocess.run(['vvp', str(executable)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_multiplication_through_uart_pins(self):
+        source = (ROOT / 'examples/multiply.py').read_text()
+        image = compile_function(source, 'multiply').to_bytes()
+        commands = [(UPLOAD, image), (RUN, struct.pack('<Iii', 100, -7, 12)),
+                    (RUN, struct.pack('<Iii', 100, 46340, 46340)),
+                    (RUN, struct.pack('<Iii', 100, -(1 << 31), 1))]
+        self.check_uart(commands, [-84, 2147395600, -(1 << 31)], [4, 4, 4])
+
     def test_subtraction_through_uart_pins(self):
         source = (ROOT / 'examples/subtract.py').read_text()
         image = compile_function(source, 'subtract').to_bytes()
