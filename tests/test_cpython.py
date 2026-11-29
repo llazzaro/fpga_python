@@ -25,6 +25,29 @@ CALL_SOURCE = (ROOT / 'examples/function_call.py').read_text()
 
 
 class ExportTests(unittest.TestCase):
+    def test_unary_negation_preserves_compiler_bytes(self):
+        for expression in ('-a', '-b', '-(-a)'):
+            with self.subTest(expression=expression):
+                source = f'def negate(a,b): return {expression}'
+                namespace = {}
+                exec(source, namespace)
+                image = compile_function(source, 'negate')
+                self.assertEqual(image.code, namespace['negate'].__code__.co_code)
+                self.assertEqual(load_image(image.to_bytes()), image)
+                self.assertIn('UNARY_NEGATIVE', image.disassemble())
+
+    def test_unary_negation_rejects_bad_stack_operand_and_type(self):
+        for code, message in (
+                (bytes([128, 0, 41, 0, 35, 0]), 'underflow'),
+                (bytes([128, 0, 86, 0, 41, 1, 35, 0]), 'zero operand'),
+                (bytes([128, 0, 86, 0, 41, 0]), 'no supported RETURN_VALUE')):
+            with self.subTest(code=code.hex()), self.assertRaisesRegex(ValueError, message):
+                CPythonImage(code).validate()
+        # LOAD_GLOBAL pushes FUNCTION and NULL; NULL cannot be negated.
+        code = bytes([128, 0, 92, 1]) + bytes(8) + bytes([41, 0, 35, 0])
+        with self.assertRaisesRegex(ValueError, 'integer operand'):
+            CPythonImage(code).validate((0, 255, 255, 255), 1, 8)
+
     def test_call_bundle_preserves_every_function_and_global_binding(self):
         bundle=compile_function(CALL_SOURCE,'entry')
         self.assertIsInstance(bundle,CPythonBundle)
@@ -151,6 +174,84 @@ class NativeSystemTests(unittest.TestCase):
         self.assertTrue(all(f.kind==OUTPUT for f in events[:-1]))
         return [struct.unpack('<i',f.payload)[0] for f in events[:-1]],struct.unpack('<BQQ',events[-1].payload)
 
+    def test_unary_negation_repeated_calls_boundaries_and_overflow(self):
+        for expression, slot in (('-a', 0), ('-b', 1), ('-(-a)', 0)):
+            with self.subTest(expression=expression):
+                source = f'def negate(a,b): return {expression}'
+                namespace = {}
+                exec(source, namespace)
+                function = namespace['negate']
+                count = len(list(dis.get_instructions(function)))
+                values = [0, 1, -1, (1 << 31) - 1, -(1 << 31), -7, 12]
+                rng = random.Random(41)
+                values += [rng.randrange(-(1 << 31) + 1, 1 << 31) for _ in range(20)]
+                pairs = [(value, 19) if slot == 0 else (19, value) for value in values]
+                actions = self.command(UPLOAD, 1, compile_function(source, 'negate').to_bytes())
+                for seq, (a, b) in enumerate(pairs, 2):
+                    actions += self.command(RUN, seq, struct.pack('<Iii', 100, a, b))
+                frames, _ = self.simulate(actions)
+                self.reply(frames, 1, UPLOAD)
+                for seq, (a, b) in enumerate(pairs, 2):
+                    self.reply(frames, seq, RUN)
+                    outputs, done = self.completion(frames, seq)
+                    if (a, b)[slot] == -(1 << 31):
+                        # Double negation still overflows on the first negation.
+                        self.assertEqual((outputs, done[:2]), ([], (1, 3)))
+                    else:
+                        self.assertEqual((outputs, done[:2]), ([function(a, b)], (0, count)))
+
+    def test_unary_negation_in_nested_calls_preserves_caller_state(self):
+        source = ('def negate(a,b): return -a\n'
+                  'def entry(a,b): return a + -negate(b,a) + b\n')
+        namespace = {}
+        exec(source, namespace)
+        bundle = compile_module(source)
+        self.assertEqual([f.code for f in bundle.functions],
+                         [namespace[name].__code__.co_code for name in ('negate', 'entry')])
+        pairs = [(8, 3), (-7, 12), (0, -100), ((1 << 31) - 1, 0), (-(1 << 31), 0)]
+        actions = self.command(UPLOAD, 1, bundle.to_bytes())
+        for seq, (a, b) in enumerate(pairs, 2):
+            actions += self.command(RUN, seq, struct.pack('<Iii', 100, a, b))
+        actions += self.command(RUN, 7, struct.pack('<Iii', 100, 0, -(1 << 31)))
+        actions += self.command(RUN, 8, struct.pack('<Iii', 100, 8, 3))
+        frames, _ = self.simulate(actions)
+        for seq, (a, b) in enumerate(pairs, 2):
+            outputs, done = self.completion(frames, seq)
+            self.assertEqual((outputs, done[0]), ([namespace['entry'](a, b)], 0))
+        self.assertEqual(self.completion(frames, 7)[0], [])
+        self.assertEqual(self.completion(frames, 7)[1][0], 1)
+        self.assertEqual(self.completion(frames, 8)[0], [14])
+
+    def test_device_rejects_invalid_negation_and_recovers(self):
+        cases = []
+        for code, status in (
+                (bytes([128, 0, 41, 0, 35, 0]), 4),
+                (bytes([128, 0, 86, 0, 41, 1, 35, 0]), 2),
+                (bytes([128, 0, 86, 0, 41, 0]), 3)):
+            raw = struct.pack('<4sII', b'CP14', VERSION_WORD, len(code))
+            cases.append((raw + code + bytes(-len(code) % 8), status))
+        bundle = compile_module('def negate(a,b): return -a\ndef entry(a,b): return negate(a,b)')
+        raw = bytearray(bundle.to_bytes())
+        entry_start = 12 + struct.unpack_from('<H', raw, 28)[0]
+        # Replace the argument loads with negation of LOAD_GLOBAL's NULL tag.
+        raw[entry_start + 12:entry_start + 14] = bytes([41, 0])
+        cases.append((raw, 2))
+        actions = []
+        for index, (image, _) in enumerate(cases):
+            actions += self.command(UPLOAD, index * 2 + 1, image)
+            actions += self.command(RUN, index * 2 + 2, struct.pack('<Iii', 100, 8, 3))
+        actions += self.command(RESET, 9)
+        actions += self.command(UPLOAD, 10, compile_function('def negate(a,b): return -a', 'negate').to_bytes())
+        actions += self.command(RUN, 11, struct.pack('<Iii', 2, 8, 3))
+        actions += self.command(RUN, 12, struct.pack('<Iii', 100, 8, 3))
+        frames, _ = self.simulate(actions)
+        for index, (_, status) in enumerate(cases):
+            outputs, done = self.completion(frames, index * 2 + 2)
+            self.assertEqual((outputs, done[0]), ([], status))
+        self.assertEqual(self.completion(frames, 11)[1][:2], (7, 2))
+        outputs, done = self.completion(frames, 12)
+        self.assertEqual((outputs, done[:2]), ([-8], (0, 4)))
+
     def test_many_runtime_arguments_one_unchanged_upload(self):
         image=compile_function(SOURCE)
         pairs=[(20,22),(-7,12),(0,0),(125,126),(-(1<<31),0),((1<<31)-1,0),(-100,-200)]
@@ -166,6 +267,21 @@ class NativeSystemTests(unittest.TestCase):
             outputs,done=self.completion(frames,seq)
             self.assertEqual(outputs,[a+b],(a,b))
             self.assertEqual(done[:2],(0,4))
+
+    def test_negation_at_maximum_code_and_stack_capacity(self):
+        maximum_code = bytes([128, 0]) + bytes([27, 0]) * 124 + bytes([86, 1, 41, 0, 35, 0])
+        self.assertEqual(len(maximum_code), 256)
+        # Four stack entries before negation: a, b, a, b -> a, b, a, -b.
+        full_stack = (bytes([128, 0, 87, 1, 87, 1, 41, 0]) +
+                      (bytes([44, 0]) + bytes(10)) * 3 + bytes([35, 0]))
+        actions = []
+        for index, code in enumerate((maximum_code, full_stack)):
+            actions += self.command(UPLOAD, index * 2 + 1, CPythonImage(code).to_bytes())
+            actions += self.command(RUN, index * 2 + 2, struct.pack('<Iii', 200, 8, 3))
+        frames, _ = self.simulate(actions)
+        for seq, expected, count in ((2, -3, 128), (4, 16, 8)):
+            outputs, done = self.completion(frames, seq)
+            self.assertEqual((outputs, done[:2]), ([expected], (0, count)))
 
     def test_real_call_repeated_arguments_one_upload(self):
         bundle=compile_function(CALL_SOURCE,'entry')
@@ -337,7 +453,8 @@ def entry(a,b): return second(a,b)+a
             self.assertEqual(result['image_valid'],0)
 
     def test_native_reset_aborts_return_under_backpressure(self):
-        for image in [compile_function(SOURCE).to_bytes(),compile_module(CALL_SOURCE).to_bytes()]:
+        for image in [compile_function(SOURCE).to_bytes(),compile_module(CALL_SOURCE).to_bytes(),
+                      compile_function('def add(a,b): return -a').to_bytes()]:
             with self.subTest(magic=image[:4]):
                 actions=self.command(UPLOAD,1,image)
                 actions += [('ready',0)] + self.command(RUN,2,struct.pack('<Iii',100,20,22))
@@ -366,6 +483,14 @@ def entry(a,b): return second(a,b)+a
 
 @unittest.skipUnless(shutil.which('iverilog') and shutil.which('vvp'), 'requires Icarus Verilog')
 class NativeBoardTests(unittest.TestCase):
+    def test_unary_negation_through_uart_pins(self):
+        source = (ROOT / 'examples/negate.py').read_text()
+        image = compile_function(source, 'negate').to_bytes()
+        commands = [(UPLOAD, image), (RUN, struct.pack('<Iii', 100, 0, 19)),
+                    (RUN, struct.pack('<Iii', 100, -7, 19)),
+                    (RUN, struct.pack('<Iii', 100, (1 << 31) - 1, 19))]
+        self.check_uart(commands, [0, 7, -((1 << 31) - 1)], [4, 4, 4])
+
     def test_native_code_and_runtime_args_through_uart_pins(self):
         image=compile_function(SOURCE).to_bytes()
         commands=[(UPLOAD,image),(RUN,struct.pack('<Iii',100,20,22)),

@@ -21,6 +21,7 @@ MAX_CODE_BYTES = 256
 RESUME, LOAD_FAST, LOAD_FAST_BORROW = 128, 84, 86
 LOAD_PAIR, LOAD_PAIR_OWNED, BINARY_OP, RETURN_VALUE, NOP = 87, 89, 44, 35, 27
 LOAD_GLOBAL, CALL = 92, 52
+UNARY_NEGATIVE = 41
 MAX_FUNCTIONS = 4
 DIRECTORY_SIZE = 40
 
@@ -59,6 +60,13 @@ class CPythonImage:
                 if arg >> 4 > 1 or arg & 15 > 1:
                     raise ValueError("fused load refers to an unsupported local")
                 stack.extend(('int', 'int'))
+            elif opcode == UNARY_NEGATIVE:
+                if arg != 0:
+                    raise ValueError("UNARY_NEGATIVE requires a zero operand")
+                if not stack:
+                    raise ValueError("CPython operand stack underflow")
+                if stack[-1] != 'int':
+                    raise ValueError("negation requires an integer operand")
             elif opcode == BINARY_OP:
                 if arg != 0:
                     raise ValueError("only BINARY_OP 0 (+) is supported")

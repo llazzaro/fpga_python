@@ -25,7 +25,7 @@ module cpython_vm (
     localparam RESUME=8'd128, LOAD_FAST=8'd84, LOAD_FAST_BORROW=8'd86,
                LOAD_PAIR=8'd87, LOAD_PAIR_OWNED=8'd89,
                BINARY_OP=8'd44, RETURN_VALUE=8'd35, NOP=8'd27,
-               LOAD_GLOBAL=8'd92, CALL=8'd52;
+               LOAD_GLOBAL=8'd92, CALL=8'd52, UNARY_NEGATIVE=8'd41;
     localparam INTEGER=2'd0, FUNCTION=2'd1, NULL_VALUE=2'd2;
     (* ram_style = "block" *) reg [63:0] code_memory [0:255];
     reg [63:0] code_line;
@@ -66,6 +66,7 @@ module cpython_vm (
     reg signed [31:0] left_value, right_value, callable_value;
     reg [1:0] left_type, right_type, callable_type, self_type;
     wire signed [32:0] sum = {left_value[31],left_value} + {right_value[31],right_value};
+    wire signed [32:0] negative = -$signed({right_value[31],right_value});
     reg [31:0] globals_map;
     wire [15:0] fetched_instruction = pc[2:1] == 2'd0 ? code_line[15:0] :
                                      pc[2:1] == 2'd1 ? code_line[31:16] :
@@ -78,7 +79,7 @@ module cpython_vm (
     reg [8:0] call_length;
     reg [1:0] call_function_id;
     reg [3:0] decoded_fault;
-    reg signed [31:0] first_local, second_local, decoded_sum;
+    reg signed [31:0] first_local, second_local, decoded_sum, decoded_negative;
 
     function valid_function;
         input [1:0] identifier;
@@ -163,6 +164,7 @@ module cpython_vm (
                     first_local <= fetched_operand[4] ? locals1 : locals0;
                     second_local <= fetched_operand[0] ? locals1 : locals0;
                     decoded_sum <= sum[31:0];
+                    decoded_negative <= negative[31:0];
                     call_function_id <= callable_value[1:0];
                     call_base_line <= function_start[callable_value[1:0]][10:3];
                     call_length <= function_length[callable_value[1:0]][8:0];
@@ -180,6 +182,12 @@ module cpython_vm (
                             if (fetched_operand[7:4] > 4'd1 || fetched_operand[3:0] > 4'd1)
                                 decoded_fault <= INVALID_ADDRESS;
                             else if (sp + 4'd2 > stack_limit) decoded_fault <= STACK_OVERFLOW;
+                        end
+                        UNARY_NEGATIVE: begin
+                            if (fetched_operand != 0) decoded_fault <= INVALID_OPCODE;
+                            else if (sp == 0) decoded_fault <= STACK_UNDERFLOW;
+                            else if (right_type != INTEGER) decoded_fault <= INVALID_OPCODE;
+                            else if (negative[32] != negative[31]) decoded_fault <= OVERFLOW;
                         end
                         BINARY_OP: begin
                             if (fetched_operand != 0) decoded_fault <= INVALID_OPCODE;
@@ -228,6 +236,10 @@ module cpython_vm (
                             stack[push_index] <= first_local; stack_type[push_index] <= INTEGER;
                             stack[pair_index] <= second_local; stack_type[pair_index] <= INTEGER;
                             sp <= sp + 4'd2;
+                        end
+                        UNARY_NEGATIVE: begin
+                            stack[top_index] <= decoded_negative;
+                            stack_type[top_index] <= INTEGER;
                         end
                         BINARY_OP: begin
                             stack[left_index] <= decoded_sum; stack_type[left_index] <= INTEGER;

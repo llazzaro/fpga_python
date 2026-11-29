@@ -22,14 +22,14 @@ The implemented decoder is in [`rtl/cpython_vm.v`](../rtl/cpython_vm.v); the
 host validator is in [`src/fpga_python/cpython.py`](../src/fpga_python/cpython.py).
 Current limits are two integer argument locals, 256 code bytes per function,
 four bundled functions, four active frames, and four operand entries for a
-single-function image or eight per bundled frame. Addition overflow faults;
+single-function image or eight per bundled frame. Addition and negation overflow fault;
 Python's arbitrary-precision integer behavior is not implemented.
 
 ## Inventory summary
 
 | Inventory | Entries | Current implementation |
 | --- | ---: | --- |
-| Ordinary execution instructions | 118 | 10 instruction names, mostly partial |
+| Ordinary execution instructions | 118 | 11 instruction names, mostly partial |
 | Inline cache marker | 1 | Partial layout support |
 | Instrumented instructions | 21 | None |
 | Internal/reserved entries | 3 | None; scope decisions required |
@@ -82,7 +82,7 @@ and differential tests against CPython, not just a decoder case.
 - [ ] `STORE_SUBSCR` (38)
 - [ ] `TO_BOOL` (39)
 - [ ] `UNARY_INVERT` (40)
-- [ ] `UNARY_NEGATIVE` (41)
+- [x] `UNARY_NEGATIVE` (41) — **Partial:** zero operand, signed 32-bit integers only; negating `INT_MIN` faults. Generic numeric dispatch and arbitrary-precision results are missing.
 - [ ] `UNARY_NOT` (42)
 - [ ] `WITH_EXCEPT_START` (43)
 - [x] `BINARY_OP` (44) — Partial: argument 0 (`+`) on signed 32-bit integers only; overflow faults.
@@ -437,7 +437,7 @@ small fixed capacities are much narrower than a general runtime.
 
 ### Objects and memory
 
-- [x] Represent signed 32-bit integer operands and detect addition overflow.
+- [x] Represent signed 32-bit integer operands and detect addition/negation overflow.
 - [ ] Implement general object values and type identity, including `None`,
   booleans, arbitrary-precision integers, floats, complex values, Unicode,
   bytes/bytearray, tuples, lists, dictionaries, sets/frozensets, slices,
@@ -483,7 +483,7 @@ small fixed capacities are much narrower than a general runtime.
   the pinned CPython interpreter across normal and error cases.
 - [ ] Exercise the implementation in RTL and the integrated loader/UART path;
   obtain physical evidence for hardware-specific changes.
-- [ ] Expand beyond the current 88-test bounded-subset suite to applicable
+- [ ] Expand beyond the current 95-test bounded-subset suite to applicable
   CPython regression tests, recording skips and platform exclusions explicitly.
 - [ ] Update this checklist and runtime contracts whenever a supported subset
   changes; never mark generic semantics complete from a single integer example.

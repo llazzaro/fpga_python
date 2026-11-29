@@ -36,4 +36,10 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends verilator iverilog make g++
       - run: python -m pip install -e .
       - run: verilator --version && iverilog -V
+      - name: Strict native board lint
+        run: >-
+          verilator --lint-only -Wall --top-module atlys_cpython
+          boards/atlys/atlys_cpython.v boards/atlys/reset_conditioner.v
+          rtl/uart_rx.v rtl/uart_tx.v rtl/serial_loader.v
+          rtl/cpython_vm.v rtl/cpython_system.v
       - run: python -m unittest tests.test_rtl tests.test_system tests.test_uart tests.test_atlys_build tests.test_cpython.NativeSystemTests tests.test_cpython.NativeBoardTests -v

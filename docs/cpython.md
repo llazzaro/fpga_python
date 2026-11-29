@@ -58,13 +58,13 @@ The initial domain is two positional signed 32-bit integer arguments, two local
 slots and a four-entry integer stack for single-function CP14 images. Function
 bundles add up to four functions/active frames and eight tagged operand entries
 per frame; see [the call contract](cpython-calls.md). The host rejects non-integer arguments,
-booleans and out-of-range values. Addition overflow returns `OVERFLOW`, without
+booleans and out-of-range values. Addition and negation overflow return `OVERFLOW`, without
 wrapping. This is an explicitly bounded integer execution subset, not CPython's
 arbitrary-precision object runtime.
 
 Supported native instructions are `RESUME 0`, `NOP`, `LOAD_FAST`,
 `LOAD_FAST_BORROW`, the two fused local-load variants, `BINARY_OP 0` and
-`RETURN_VALUE`. Bundles additionally support statically resolved `LOAD_GLOBAL`
+`UNARY_NEGATIVE` and `RETURN_VALUE`. Bundles additionally support statically resolved `LOAD_GLOBAL`
 and positional `CALL 2`. Export rejects unsupported operations, local slots, closures,
 generators/coroutines, malformed cache layout and invalid stack use. The FPGA
 independently checks opcode, local index, stack bounds, code bounds, arithmetic
@@ -74,6 +74,34 @@ native/keyword calls, loops, heap allocation and FastAPI are future work.
 `cpython_vm.v` is an FPGA bytecode processor; no MicroBlaze or CPU running the
 CPython C interpreter is involved. The host validates and packages bytecode,
 uploads it and displays the FPGA's returned integer.
+
+## Integer negation
+
+The native core also executes `UNARY_NEGATIVE 0` on integer operands:
+
+```python
+def negate(a, b):
+    return -a
+```
+
+```sh
+.venv/bin/fpga-python cpython-compile examples/negate.py --function negate -o build/negate.cp14
+.venv/bin/python -m sim.run_cpython examples/negate.py --function negate --a -7 --b 0
+```
+
+The simulation returns `7`. Negation preserves operand-stack depth and consumes
+one instruction. Both the host and RTL require a zero operand, a nonempty
+stack and an integer value. Negating `-2147483648` returns `OVERFLOW`; even
+double negation faults on its first step for that input. General objects and
+overloaded `__neg__` are outside this bounded subset.
+
+The RTL computes a signed 33-bit intermediate and registers the result and
+overflow decision in DECODE before writing in EXECUTE, preserving the existing
+pipeline boundary. Regressions cover both argument slots, nested calls,
+repeated calls, bounds, faults, output backpressure/reset and UART-pin execution.
+The existing physical timing and execution records below predate negation;
+this instruction has simulation and lint verification, not a new routed-timing
+or physical-board result. Rebuild the native bitstream before using it on hardware.
 
 ## Transport and hardware
 
