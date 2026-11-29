@@ -7,6 +7,13 @@ name = "fpga-python"
 version = "0.1.0"
 description = "A restricted Python bytecode processor for Digilent Atlys"
 requires-python = ">=3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+
+[project.urls]
+Homepage = "https://github.com/llazzaro/fpga_python"
+Repository = "https://github.com/llazzaro/fpga_python"
+Issues = "https://github.com/llazzaro/fpga_python/issues"
 
 [project.optional-dependencies]
 serial = ["pyserial>=3.5,<4"]

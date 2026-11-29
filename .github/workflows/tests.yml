@@ -1,0 +1,39 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  software:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.4'
+      - run: python -m pip install -e .
+      - run: python -m unittest tests.test_bytecode tests.test_compiler tests.test_vm tests.test_cli tests.test_transport tests.test_cpython.ExportTests -v
+      - run: python tools/generate_fixtures.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fixtures
+          path: build/fixtures/
+          if-no-files-found: error
+
+  rtl:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.4'
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends verilator iverilog make g++
+      - run: python -m pip install -e .
+      - run: verilator --version && iverilog -V
+      - run: python -m unittest tests.test_rtl tests.test_system tests.test_uart tests.test_atlys_build tests.test_cpython.NativeSystemTests tests.test_cpython.NativeBoardTests -v

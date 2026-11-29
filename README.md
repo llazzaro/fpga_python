@@ -68,7 +68,7 @@ Install Verilator, a C++ compiler, and Make. Icarus Verilog is also required for
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-The first simulation invocation builds the Verilated processor under `build/vm/`. It loads the same binary format used by the software VM and checks completion within a bounded run. Differential tests compare outputs, fault status, instruction counts, and stopping program counters; they also exercise output backpressure and reset/rerun behavior. Missing simulator tools cause the corresponding tests to skip locally; the GitLab RTL job installs the required tools explicitly.
+The first simulation invocation builds the Verilated processor under `build/vm/`. It loads the same binary format used by the software VM and checks completion within a bounded run. Differential tests compare outputs, fault status, instruction counts, and stopping program counters; they also exercise output backpressure and reset/rerun behavior. Missing simulator tools cause the corresponding tests to skip locally; the GitHub Actions RTL job installs the required tools explicitly.
 
 The system tests also compile Python, frame its binary image using the host protocol, pass the bytes through the RTL loader, and decode the resulting output/completion frames. They upload the two examples into the same simulated processor and verify `55` followed by `15`. A board wrapper smoke test repeats both compiled examples through the actual UART RX/TX pins in simulation. Dedicated UART tests exercise every byte value and framing-error recovery.
 
@@ -94,4 +94,27 @@ The [serial protocol](docs/serial_protocol.md) defines program upload and execut
 
 Use the actual USB-UART device for your board. This command requires the matching VM/loader FPGA configuration, rather than the UART echo design. It resets the loader, uploads the complete program, starts execution, and displays returned values; it fails on protocol errors, VM faults, or a wall-clock timeout.
 
-The [MVP plan](MVP_PLAN.md) and [GitLab tracker](https://gitlab.com/llazzaro/fpga_python/-/issues/13) describe remaining hardware acceptance work. The [research](RESEARCH.md) explains the design direction and compatibility limits.
+The [MVP plan](MVP_PLAN.md) describes remaining hardware acceptance work. Report bugs and propose improvements through [GitHub Issues](https://github.com/llazzaro/fpga_python/issues). The [research](RESEARCH.md) explains the design direction and compatibility limits.
+
+## Contributing
+
+Contributions are welcome through GitHub issues and pull requests. Use Python
+3.14.4 exactly for the native CPython bytecode path. Install Verilator, Icarus
+Verilog, Make and a C++ compiler to run the complete simulation suite:
+
+```sh
+python3.14 -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+GitHub Actions runs the software and RTL checks on pushes to `main` and pull
+requests. Physical-board checks require an Atlys and the separate ISE toolchain;
+they are not run in CI. Include relevant tests and update documentation when
+changing supported instructions, the wire protocol or board behavior.
+
+## License
+
+This project's source code is available under the [MIT License](LICENSE).
+Xilinx/AMD ISE and other external tools are not included; obtain them separately
+under their respective licenses.
