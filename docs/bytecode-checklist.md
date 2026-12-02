@@ -440,6 +440,18 @@ small fixed capacities are much narrower than a general runtime.
 - [x] Save and restore bounded call frames, locals, operands, and return PCs.
 - [ ] Load complete code-object metadata: constants, names, variable names,
   flags, cells/free variables, exception tables, and source/line positions.
+
+Constants can be transported in a versioned typed-constant envelope
+(`src/fpga_python/constants.py`) that is separate from and leaves unchanged a
+function's `co_code` and inline caches. The envelope is versioned (magic
+"CPCT", version 1); each record carries an index/extent, a kind tag, and a
+signed int32 value. Only `KIND_INT32` constants are supported in this task;
+bool, None, floats, strings and other CPython constant kinds are rejected.
+Bounds: record count and index within [0, MAX_CONSTANTS), value within signed
+int32. Unknown versions, bad magic, truncated records, extra trailing bytes,
+out-of-range indexes/values/kinds, and duplicate extents (indexes) are
+rejected explicitly. No RTL loading, `LOAD_CONST` execution, or object-return
+UART format is added here (see issue #156).
 - [ ] Execute module bodies, classes, comprehensions, lambdas, and dynamic
   `compile`, `eval`, and `exec` within the declared compatibility scope.
 - [ ] Provide general frames/stacks, traceback metadata, recursion handling,
