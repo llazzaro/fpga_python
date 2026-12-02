@@ -42,4 +42,4 @@ jobs:
           boards/atlys/atlys_cpython.v boards/atlys/reset_conditioner.v
           rtl/uart_rx.v rtl/uart_tx.v rtl/serial_loader.v
           rtl/cpython_vm.v rtl/cpython_system.v
-      - run: python -m unittest tests.test_rtl tests.test_system tests.test_uart tests.test_atlys_build tests.test_cpython.NativeSystemTests tests.test_cpython.NativeBoardTests -v
+      - run: python -m unittest tests.test_hardware_verifier tests.test_rtl tests.test_system tests.test_uart tests.test_atlys_build tests.test_cpython.NativeSystemTests tests.test_cpython.NativeBoardTests -v
