@@ -24,6 +24,15 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
     // any new record is staged (issue #157/#79 ownership).
     output reg constants_valid,
     output wire constant_map_clear,
+    // Bounded heap service (issue #159): one registered request pulse per
+    // framed command while the device is idle; the combinational status and
+    // result are judged in the following HEAP_SERVICE cycle.
+    output reg heap_req,
+    output reg [1:0] heap_op,
+    output reg [31:0] heap_handle, heap_value,
+    input wire heap_exhausted,
+    input wire heap_live_handle,
+    input wire [31:0] heap_result,
     input wire vm_busy, vm_done,
     input wire [3:0] vm_status,
     input wire [31:0] instruction_count, cycle_count,
@@ -34,11 +43,17 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
 );
     localparam IDLE=4'd0, UPLOAD=4'd1, CRC_BUILD=4'd2,
                TX_OPEN=4'd3, TX_BODY=4'd4, TX_ESCAPE=4'd5, TX_CLOSE=4'd6,
-               UPLOAD_READ=4'd7, UPLOAD_VALIDATE=4'd8, UPLOAD_SETUP=4'd9;
+               UPLOAD_READ=4'd7, UPLOAD_VALIDATE=4'd8, UPLOAD_SETUP=4'd9,
+               HEAP_SERVICE=4'd10;
     localparam UPLOAD_CONSTANTS = 8'd5;
     localparam KIND_INT32 = 8'd0;
     localparam CONSTANT_MAGIC = 32'h54435043;   // "CPCT" little-endian
     localparam CONSTANT_VERSION = 32'd1;
+    localparam HEAP_ALLOC_CMD = 8'd6, HEAP_READ_CMD = 8'd7,
+               HEAP_WRITE_CMD = 8'd8, HEAP_RELEASE_CMD = 8'd9;
+    localparam HEAP_OP_ALLOC = 2'd0, HEAP_OP_READ = 2'd1,
+               HEAP_OP_WRITE = 2'd2, HEAP_OP_RELEASE = 2'd3;
+    localparam HEAP_EXHAUSTED_STATUS = 8'd11, BAD_HANDLE_STATUS = 8'd12;
     reg [3:0] state;
     // Only the transport and image headers need random access. Instruction
     // bytes are packed during reception into a single-read-port staging RAM.
@@ -339,8 +354,11 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
             command_seq <= 0; run_seq <= 0; run_active <= 0;
             last_status <= 8'hff; last_instructions <= 0; last_cycles <= 0;
             constants_valid <= 0;
+            heap_req <= 0; heap_op <= HEAP_OP_ALLOC;
+            heap_handle <= 0; heap_value <= 0;
         end else begin
             vm_reset <= 0; vm_start <= 0; consume_frame <= 0;
+            heap_req <= 0;
             // The accepted start pulse reaches the core on this edge; ignore
             // a sticky done flag from the preceding run until it is cleared.
             if (run_active && vm_done && !vm_start) begin
@@ -400,6 +418,59 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                                 else begin
                                     constants_valid <= 1;
                                     reply(8'd5,incoming_seq,8'd0);
+                                end
+                            end
+                            HEAP_ALLOC_CMD: begin
+                                // HEAP_ALLOC <i initial>: the lowest free slot
+                                // is born written; a full pool reports
+                                // HEAP_EXHAUSTED without changing any state.
+                                if (CPYTHON == 0) reply(HEAP_ALLOC_CMD,incoming_seq,8'd3);
+                                else if (incoming_length != 16'd4) reply(HEAP_ALLOC_CMD,incoming_seq,8'd4);
+                                else if (vm_busy || run_active) reply(HEAP_ALLOC_CMD,incoming_seq,8'd6);
+                                else begin
+                                    heap_op <= HEAP_OP_ALLOC;
+                                    heap_handle <= 32'd0;
+                                    heap_value <= frame_word(5'd6);
+                                    heap_req <= 1; state <= HEAP_SERVICE;
+                                end
+                            end
+                            HEAP_READ_CMD: begin
+                                // HEAP_READ <I handle>: payload of a live slot.
+                                if (CPYTHON == 0) reply(HEAP_READ_CMD,incoming_seq,8'd3);
+                                else if (incoming_length != 16'd4) reply(HEAP_READ_CMD,incoming_seq,8'd4);
+                                else if (vm_busy || run_active) reply(HEAP_READ_CMD,incoming_seq,8'd6);
+                                else begin
+                                    heap_op <= HEAP_OP_READ;
+                                    heap_handle <= frame_word(5'd6);
+                                    heap_value <= 32'd0;
+                                    heap_req <= 1; state <= HEAP_SERVICE;
+                                end
+                            end
+                            HEAP_WRITE_CMD: begin
+                                // HEAP_WRITE <Ii handle,value>: validated
+                                // before any payload write.
+                                if (CPYTHON == 0) reply(HEAP_WRITE_CMD,incoming_seq,8'd3);
+                                else if (incoming_length != 16'd8) reply(HEAP_WRITE_CMD,incoming_seq,8'd4);
+                                else if (vm_busy || run_active) reply(HEAP_WRITE_CMD,incoming_seq,8'd6);
+                                else begin
+                                    heap_op <= HEAP_OP_WRITE;
+                                    heap_handle <= frame_word(5'd6);
+                                    heap_value <= frame_word(5'd10);
+                                    heap_req <= 1; state <= HEAP_SERVICE;
+                                end
+                            end
+                            HEAP_RELEASE_CMD: begin
+                                // HEAP_RELEASE <I handle>: frees the slot and
+                                // bumps its generation, so the handle goes
+                                // stale; a repeat release reports BAD_HANDLE.
+                                if (CPYTHON == 0) reply(HEAP_RELEASE_CMD,incoming_seq,8'd3);
+                                else if (incoming_length != 16'd4) reply(HEAP_RELEASE_CMD,incoming_seq,8'd4);
+                                else if (vm_busy || run_active) reply(HEAP_RELEASE_CMD,incoming_seq,8'd6);
+                                else begin
+                                    heap_op <= HEAP_OP_RELEASE;
+                                    heap_handle <= frame_word(5'd6);
+                                    heap_value <= 32'd0;
+                                    heap_req <= 1; state <= HEAP_SERVICE;
                                 end
                             end
                             8'd3: begin
@@ -480,6 +551,26 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                         upload_index <= upload_index + 9'd1;
                         state <= UPLOAD_READ;
                     end
+                end
+                HEAP_SERVICE: begin
+                    // The registered request pulses this cycle and the heap
+                    // commits at its end; the combinational status below
+                    // already describes that outcome, so the reply is built
+                    // here exactly once. ALLOC and READ return the handle or
+                    // payload as four extra reply bytes.
+                    if (heap_op == HEAP_OP_ALLOC && heap_exhausted)
+                        reply(HEAP_ALLOC_CMD,command_seq,HEAP_EXHAUSTED_STATUS);
+                    else if (heap_op != HEAP_OP_ALLOC && !heap_live_handle)
+                        reply(8'd6 + {6'd0,heap_op},command_seq,BAD_HANDLE_STATUS);
+                    else if (heap_op == HEAP_OP_ALLOC || heap_op == HEAP_OP_READ) begin
+                        reply(8'd6 + {6'd0,heap_op},command_seq,8'd0);
+                        begin_packet(8'h81,command_seq,6'd6);
+                        packet[6] <= 8'd6 + {6'd0,heap_op};
+                        packet[7] <= 8'd0;
+                        packet_word(6'd8,heap_result);
+                    end
+                    else
+                        reply(8'd6 + {6'd0,heap_op},command_seq,8'd0);
                 end
                 CRC_BUILD: begin
                     if (crc_index < packet_length) begin

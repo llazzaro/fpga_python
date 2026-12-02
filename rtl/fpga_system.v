@@ -19,11 +19,14 @@ module fpga_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
     wire [31:0] instruction_count, cycle_count;
     wire [31:0] unused_arg0, unused_arg1;
     wire unused_bundle;
-    // The custom-operand core has no constant table: UPLOAD_CONSTANTS stays
-    // an unknown command on this top, so these loader outputs go nowhere.
+    // The custom-operand core has no constant table and no heap pool:
+    // UPLOAD_CONSTANTS and the heap commands stay unknown on this top, so the
+    // loader's heap status inputs are tied off (it never issues a request).
     wire unused_constant_we, unused_constants_valid, unused_constant_map_clear;
+    wire unused_heap_req;
+    wire [1:0] unused_heap_op;
     wire [7:0] unused_constant_addr;
-    wire [31:0] unused_constant_value;
+    wire [31:0] unused_constant_value, unused_heap_handle, unused_heap_value;
     serial_loader #(.FRAME_TIMEOUT_CYCLES(FRAME_TIMEOUT_CYCLES)) loader(
         .clk(clk),.reset(reset),.rx_data(rx_data),.rx_valid(rx_valid),.rx_error(rx_error),
         .tx_data(tx_data),.tx_valid(tx_valid),.tx_ready(tx_ready),
@@ -37,6 +40,9 @@ module fpga_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         .constant_load_value(unused_constant_value),
         .constants_valid(unused_constants_valid),
         .constant_map_clear(unused_constant_map_clear),
+        .heap_req(unused_heap_req),.heap_op(unused_heap_op),
+        .heap_handle(unused_heap_handle),.heap_value(unused_heap_value),
+        .heap_exhausted(1'b0),.heap_live_handle(1'b0),.heap_result(32'd0),
         .instruction_count(instruction_count),.cycle_count(cycle_count),
         .out_valid(out_valid),.out_data(out_data),.out_ready(out_ready),.image_valid(image_valid));
     fpga_vm core(

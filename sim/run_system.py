@@ -14,7 +14,7 @@ def build_simulator(native=False):
     build = ROOT / "build" / ("cpython_system" if native else "system")
     top = "cpython_system" if native else "fpga_system"
     sources = [ROOT / "rtl" / name for name in
-               (("cpython_vm.v", "serial_loader.v", "cpython_system.v") if native else
+               (("cpython_vm.v", "serial_loader.v", "heap.v", "cpython_system.v") if native else
                 ("fpga_vm.v", "serial_loader.v", "fpga_system.v"))]
     sources.append(ROOT / "sim" / "system_main.cpp")
     executable = build / "system_sim"

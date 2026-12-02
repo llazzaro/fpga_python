@@ -25,6 +25,7 @@ from fpga_python._cpython_instructions import (
 )
 from fpga_python.transport import (
     Decoder, Frame, encode_frame, ProtocolError, RESET, UPLOAD, UPLOAD_CONSTANTS,
+    HEAP_ALLOC, HEAP_READ, HEAP_WRITE, HEAP_RELEASE,
     RUN, GET_STATUS, REPLY, OUTPUT, DONE,
 )
 from sim.run_system import run_actions
@@ -573,6 +574,13 @@ class NativeSystemCase(unittest.TestCase):
         self.assertTrue(all(f.kind==OUTPUT for f in events[:-1]))
         return [struct.unpack('<i',f.payload)[0] for f in events[:-1]],struct.unpack('<BQQ',events[-1].payload)
 
+    def snapshot(self,frames,sequence):
+        # reply() asserts the two-byte acknowledgment; STATUS replies carry
+        # the <BBBBIQQ> snapshot beyond it.
+        replies=[f for f in frames if f.kind==REPLY and f.sequence==sequence]
+        self.assertEqual(len(replies),1,(sequence,frames))
+        return struct.unpack('<BBBBIQQ',replies[0].payload[2:])
+
 
 
 class NativeStackSystemTests(NativeSystemCase):
@@ -760,7 +768,7 @@ class NativeConstantTableSystemTests(NativeSystemCase):
         ).to_bytes()
 
     def snapshot(self, frames, sequence):
-        # NativeSystemCase.reply asserts but does not return the payload.
+        # NativeSystemCase.snapshot asserts and unpacks the STATUS payload.
         replies = [f for f in frames if f.kind == REPLY and f.sequence == sequence]
         self.assertEqual(len(replies), 1, (sequence, frames))
         return struct.unpack('<BBBBIQQ', replies[0].payload[2:])
@@ -998,6 +1006,169 @@ class NativeLoadConstSystemTests(NativeSystemCase):
         self.assertEqual(outputs, [])
         self.assertEqual(done[0], 5)  # STACK_OVERFLOW
         self.assertEqual(done[1], 6)   # the faulting push is attempted
+
+
+
+class NativeHeapSystemTests(NativeSystemCase):
+    """Issue #159: bounded fixed-size heap allocator with validated handles."""
+
+    def heap_reply(self, frames, sequence, command, status=0):
+        replies = [f for f in frames if f.kind == REPLY and f.sequence == sequence]
+        self.assertEqual(len(replies), 1, (sequence, frames))
+        self.assertEqual(replies[0].payload[:2], bytes([command, status]))
+        return replies[0].payload[2:]
+
+    def alloc(self, sequence, value):
+        return self.command(HEAP_ALLOC, sequence, struct.pack('<i', value))
+
+    def read(self, sequence, handle):
+        return self.command(HEAP_READ, sequence, struct.pack('<I', handle))
+
+    def write(self, sequence, handle, value):
+        return self.command(HEAP_WRITE, sequence, struct.pack('<Ii', handle, value))
+
+    def release(self, sequence, handle):
+        return self.command(HEAP_RELEASE, sequence, struct.pack('<I', handle))
+
+    def test_concrete_example_allocate_release_and_reuse(self):
+        # One fixed-size slot: allocate, read and rewrite it, release it,
+        # refuse the stale handle, and reuse the slot under a new generation.
+        actions = self.alloc(1, -5)
+        actions += self.read(2, 0)
+        actions += self.write(3, 0, 7)
+        actions += self.read(4, 0)
+        actions += self.release(5, 0)
+        actions += self.release(6, 0)
+        actions += self.read(7, 0)
+        actions += self.alloc(8, 256)
+        actions += self.read(9, 0x10)
+        frames, _ = self.simulate(actions)
+        # Slot 0 generation 0 is handle 0 by the serialized handle contract.
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 1, HEAP_ALLOC))[0], 0)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 2, HEAP_READ))[0], -5)
+        self.heap_reply(frames, 3, HEAP_WRITE)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 4, HEAP_READ))[0], 7)
+        self.heap_reply(frames, 5, HEAP_RELEASE)
+        self.heap_reply(frames, 6, HEAP_RELEASE, 12)   # double release
+        self.heap_reply(frames, 7, HEAP_READ, 12)      # stale handle
+        reused = struct.unpack('<I', self.heap_reply(frames, 8, HEAP_ALLOC))[0]
+        self.assertEqual(reused, 0x10)                  # same slot, next generation
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 9, HEAP_READ))[0], 256)
+        # The released handle stays refused even though the slot is live again.
+        frames, _ = self.simulate(self.write(1, 0, 9))
+        self.heap_reply(frames, 1, HEAP_WRITE, 12)
+
+    def test_pool_capacity_and_deterministic_slot_reuse(self):
+        actions = []; handles = []
+        for index in range(16):
+            actions += self.alloc(index + 1, index * 3 - 24)
+        actions += self.alloc(17, 999)                  # 17th: pool exhausted
+        actions += self.release(18, 5)
+        actions += self.alloc(19, 42)                  # reuses the freed slot
+        actions += self.read(20, 0)
+        actions += self.read(21, 15)
+        frames, _ = self.simulate(actions)
+        for index in range(16):
+            handle = struct.unpack('<I', self.heap_reply(frames, index + 1, HEAP_ALLOC))[0]
+            self.assertEqual(handle, index)
+            handles.append(handle)
+        self.heap_reply(frames, 17, HEAP_ALLOC, 11)
+        reused = struct.unpack('<I', self.heap_reply(frames, 19, HEAP_ALLOC))[0]
+        self.assertEqual(reused, 0x15)                 # slot 5, generation 1
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 20, HEAP_READ))[0], -24)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 21, HEAP_READ))[0], 21)
+
+    def test_stale_never_allocated_and_malformed_handles(self):
+        # A fresh pool: no slot is live, so even handle 0 is refused.
+        actions = self.read(1, 0)
+        actions += self.alloc(2, -1)
+        # Generation mismatches in both directions, never-allocated slots, and
+        # nonzero reserved handle bits are all BAD_HANDLE.
+        for sequence, handle in ((3, 0x10), (4, 0x10000), (5, 1 << 31),
+                                 (6, 1 << 20), (7, 0x80000010 | 0), (8, 15)):
+            actions += self.read(sequence, handle)
+        frames, _ = self.simulate(actions)
+        self.heap_reply(frames, 1, HEAP_READ, 12)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 2, HEAP_ALLOC))[0], 0)
+        for sequence in range(3, 9):
+            self.heap_reply(frames, sequence, HEAP_READ, 12)
+        # Writes and releases validate exactly like reads.
+        actions = self.write(1, 0x10, 5) + self.release(2, 0x10)
+        frames, _ = self.simulate(actions)
+        self.heap_reply(frames, 1, HEAP_WRITE, 12)
+        self.heap_reply(frames, 2, HEAP_RELEASE, 12)
+
+    def test_reset_clears_pool_and_bumps_generations(self):
+        actions = self.alloc(1, -5)
+        actions += self.command(RESET, 2)
+        actions += self.read(3, 0)
+        actions += self.alloc(4, 7)
+        # The RESET command frees the whole pool and bumps every generation:
+        # the fresh round starts one generation later, observable in the
+        # handles, and pre-reset handles are refused.
+        for index in range(15):
+            actions += self.alloc(5 + index, index)
+        actions += self.alloc(20, 999)                  # slot 0 is held: pool full
+        frames, _ = self.simulate(actions)
+        self.heap_reply(frames, 1, HEAP_ALLOC)
+        self.heap_reply(frames, 2, RESET)
+        self.heap_reply(frames, 3, HEAP_READ, 12)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 4, HEAP_ALLOC))[0], 0x10)
+        for index in range(15):
+            handle = struct.unpack('<I', self.heap_reply(frames, 5 + index, HEAP_ALLOC))[0]
+            self.assertEqual(handle, 0x11 + index)
+        self.heap_reply(frames, 20, HEAP_ALLOC, 11)
+
+    def test_heap_commands_are_busy_during_run_and_survive_it(self):
+        code = (bytes([128, 0]) + bytes([86, 0, 86, 1, 44, 5]) + bytes(10)
+                + bytes([27, 0]) * 111 + bytes([86, 0, 44, 0]) + bytes(10)
+                + bytes([35, 0]))
+        actions = self.command(UPLOAD, 1, CPythonImage(code).to_bytes())
+        actions += self.alloc(2, -5)
+        actions += [('send', encode_frame(Frame(RUN, 3, struct.pack('<Iii', 500, 20, 22)))),
+                    ('wait', 100)]
+        actions += [('send', encode_frame(Frame(HEAP_READ, 4, struct.pack('<I', 0)))),
+                    ('wait', 100)]
+        actions += [('send', encode_frame(Frame(GET_STATUS, 5))), ('wait', 1500)]
+        actions += self.read(6, 0)
+        frames, _ = self.simulate(actions)
+        self.heap_reply(frames, 2, HEAP_ALLOC)
+        self.heap_reply(frames, 4, HEAP_READ, 6)       # BUSY while running
+        state = self.snapshot(frames, 5)
+        self.assertEqual(state[0], 2)                  # RUNNING
+        self.assertEqual(state[1], 1)                 # heap owns no image bit
+        # The allocation survives the completed run untouched.
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 6, HEAP_READ))[0], -5)
+        self.assertEqual(self.completion(frames, 3)[0], [460])
+
+    def test_heap_commands_isolate_image_and_constants(self):
+        source = 'def add(a,b): return 300'
+        namespace = {}; exec(source, namespace)
+        image = compile_function(source)
+        envelope = function_constants(namespace['add'].__code__)
+        actions = self.command(UPLOAD, 1, image.to_bytes())
+        actions += self.command(UPLOAD_CONSTANTS, 2, envelope.to_bytes())
+        actions += self.alloc(3, -5)
+        actions += self.read(4, 0)
+        actions += self.command(GET_STATUS, 5)
+        actions += self.command(RUN, 6, struct.pack('<Iii', 100, 20, 22))
+        frames, _ = self.simulate(actions)
+        self.heap_reply(frames, 3, HEAP_ALLOC)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 4, HEAP_READ))[0], -5)
+        self.assertEqual(self.snapshot(frames, 5)[1], 3)  # image and constants intact
+        self.assertEqual(self.completion(frames, 6)[0], [namespace['add'](20, 22)])
+
+    def test_heap_payload_lengths_are_rejected_without_state_change(self):
+        for kind, payload in ((HEAP_ALLOC, b''), (HEAP_READ, bytes(5)),
+                              (HEAP_WRITE, bytes(4)), (HEAP_RELEASE, bytes(8))):
+            with self.subTest(kind=kind, length=len(payload)):
+                actions = self.command(kind, 1, payload)
+                actions += self.alloc(2, -5)
+                frames, _ = self.simulate(actions)
+                self.reply(frames, 1, kind, 4)
+                # The rejected command allocated nothing.
+                self.assertEqual(
+                    struct.unpack('<I', self.heap_reply(frames, 2, HEAP_ALLOC))[0], 0)
 
 
 
@@ -1628,7 +1799,7 @@ endmodule
 '''.replace('STIMULUS', _uart_stimulus(commands))
         sources=['boards/atlys/atlys_cpython.v','boards/atlys/reset_conditioner.v',
                  'rtl/uart_rx.v','rtl/uart_tx.v','rtl/serial_loader.v',
-                 'rtl/cpython_vm.v','rtl/cpython_system.v']
+                 'rtl/cpython_vm.v','rtl/heap.v','rtl/cpython_system.v']
         with tempfile.TemporaryDirectory() as directory:
             testbench=Path(directory)/'test.v';testbench.write_text(bench)
             executable=Path(directory)/'sim'
@@ -2064,7 +2235,7 @@ class NativeConstantTableBoardTests(unittest.TestCase):
                                                            duplicate,second))
         stdout=_run_service_bench(bench,'constant_table_test',
                                   ['rtl/serial_loader.v','rtl/cpython_vm.v',
-                                   'rtl/cpython_system.v'])
+                                   'rtl/heap.v','rtl/cpython_system.v'])
         decoder=Decoder();frames=decoder.feed(_uart_bytes(stdout))
         self.assertEqual(decoder.errors,0)
         self.assertEqual([(f.sequence,f.payload) for f in frames if f.kind==REPLY],

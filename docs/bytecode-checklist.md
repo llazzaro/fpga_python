@@ -497,6 +497,8 @@ slots beyond the existing two are not added (see issue #158).
 ### Objects and memory
 
 - [x] Represent signed 32-bit integer operands and detect addition/subtraction/multiplication/negation overflow.
+- [x] Add a fixed-size bounded heap allocator with validated handles (issue
+  #159's bounded domain; general heap work remains open below).
 - [ ] Implement general object values and type identity, including `None`,
   booleans, arbitrary-precision integers, floats, complex values, Unicode,
   bytes/bytearray, tuples, lists, dictionaries, sets/frozensets, slices,
@@ -508,6 +510,25 @@ slots beyond the existing two are not added (see issue #158).
 - [ ] Implement numeric, sequence, mapping, buffer, iterator, and callable
   protocols, including reflected/in-place operators and `NotImplemented`.
 
+The native device keeps a bounded heap: sixteen fixed-size slots, each holding
+one signed 32-bit payload, exposed through the framed service commands
+HEAP_ALLOC/HEAP_READ/HEAP_WRITE/HEAP_RELEASE (06-09, specified in
+docs/serial_protocol.md). A handle names a slot plus that slot's 16-bit
+generation with twelve reserved zero bits; allocation always takes the lowest
+free slot, is born written, and reports HEAP_EXHAUSTED when the pool is full
+without changing state. READ, WRITE, and RELEASE validate the handle before
+any payload access: a released, double-released, never-allocated, malformed,
+or generation-mismatched handle reports BAD_HANDLE, and a reused slot is
+reachable only through its new generation. The pool is device-global state
+that persists across runs and leaves the image, constants, and execution
+results untouched; heap commands during execution return BUSY. The RESET
+command frees every slot and bumps every generation so same-session handles
+cannot survive it, while hardware reset idempotently returns the pool to the
+power-on state; generations wrap after 65536 releases or RESET commands per
+slot, a documented finite bound. Reference counting, variable-size payloads,
+garbage collection, finalizers, and Python MemoryError objects are excluded
+(see issue #159; ownership and larger payloads are issues #162/#163).
+
 The operand-stack value-tag domain distinguishes five tags: `INTEGER`
 (arguments, constants, loaded locals, arithmetic results), `FUNCTION`
 (a `LOAD_GLOBAL` reference), `NULL_VALUE` (the call-NULL sentinel), `BOOL`
@@ -515,7 +536,7 @@ The operand-stack value-tag domain distinguishes five tags: `INTEGER`
 the value and its tag atomically, so all five tags retain their identity;
 integer arithmetic, stores and returns require `INTEGER` tags and fault on
 BOOL/NONE/FUNCTION/NULL_VALUE operands. No supported opcode produces BOOL or
-NONE values yet, and heap allocation, generic types, truth-conversion opcodes
+NONE values yet, and generic types, truth-conversion opcodes
 and an object-return UART format remain out of scope (see issue #155).
 
 ### Exceptions and execution features
