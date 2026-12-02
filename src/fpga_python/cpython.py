@@ -23,6 +23,7 @@ LOAD_PAIR, LOAD_PAIR_OWNED, BINARY_OP, RETURN_VALUE, NOP = 87, 89, 44, 35, 27
 LOAD_GLOBAL, CALL = 92, 52
 UNARY_NEGATIVE = 41
 LOAD_SMALL_INT = 94
+STORE_FAST, STORE_FAST_LOAD_FAST, STORE_FAST_STORE_FAST = 112, 113, 114
 MAX_FUNCTIONS = 4
 DIRECTORY_SIZE = 40
 
@@ -64,6 +65,20 @@ class CPythonImage:
                 if arg >> 4 > 1 or arg & 15 > 1:
                     raise ValueError("fused load refers to an unsupported local")
                 stack.extend(('int', 'int'))
+            elif opcode in (STORE_FAST, STORE_FAST_LOAD_FAST, STORE_FAST_STORE_FAST):
+                if opcode == STORE_FAST:
+                    valid_slots = arg <= 1
+                else:
+                    valid_slots = arg >> 4 <= 1 and arg & 15 <= 1
+                if not valid_slots:
+                    raise ValueError("store refers to an unsupported local")
+                count = 2 if opcode == STORE_FAST_STORE_FAST else 1
+                if len(stack) < count:
+                    raise ValueError("CPython operand stack underflow")
+                if any(tag != 'int' for tag in stack[-count:]):
+                    raise ValueError("local stores require integer operands")
+                if opcode != STORE_FAST_LOAD_FAST:
+                    del stack[-count:]
             elif opcode == UNARY_NEGATIVE:
                 if arg != 0:
                     raise ValueError("UNARY_NEGATIVE requires a zero operand")

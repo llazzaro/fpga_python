@@ -111,6 +111,7 @@ image formats. Features in one path do not imply support in the other.
 | No operation | `NOP 0` | Advances to the next instruction |
 | Load an argument | `LOAD_FAST`, `LOAD_FAST_BORROW` | Local slots 0 and 1 |
 | Load two arguments | `LOAD_FAST_LOAD_FAST`, `LOAD_FAST_BORROW_LOAD_FAST_BORROW` | Fused loads of local slots 0 and 1, including repeated slots |
+| Update argument locals | `STORE_FAST`, `STORE_FAST_LOAD_FAST`, `STORE_FAST_STORE_FAST` | Integer locals 0 and 1; fused aliases follow store order |
 | Small integer constants | `LOAD_SMALL_INT` | Immediate values 0 through 255 |
 | Integer addition | `BINARY_OP 0` | Signed 32-bit `+`; overflow produces a fault |
 | Integer subtraction | `BINARY_OP 10` | Signed 32-bit `-`; overflow produces a fault |
@@ -207,7 +208,7 @@ The [GitHub Actions workflow](.github/workflows/tests.yml) runs on pushes to
 | Software | Compiler, bytecode formats, reference VM, CLI, transport, and native export; uploads generated fixtures as an artifact |
 | RTL | Native and custom cores, framed loader, UART, board elaboration, and UART-pin simulations |
 
-The suite currently contains **111 tests**. Simulator-dependent tests skip when
+The suite currently contains **118 tests**. Simulator-dependent tests skip when
 their tools are missing locally; CI installs those tools. Physical-board checks
 require hardware and the separate vendor toolchain and are run outside CI.
 

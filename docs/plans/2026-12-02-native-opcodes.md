@@ -30,11 +30,16 @@ Strict full-top lint passed. No vendor synthesis or physical test performed.
 
 ## Task 2: local stores (#2)
 
-- [ ] Test compiled assignments and native fused operands, aliases, duplicate
+- [x] Test compiled assignments and native fused operands, aliases, duplicate
   destinations, invalid slots/tags, underflow, caller locals and rerun/reset.
-- [ ] Add host stack/tag validation and RTL stores with store-before-load
+- [x] Add host stack/tag validation and RTL stores with store-before-load
   forwarding and second-store priority for duplicate destinations.
-- [ ] Update the same contracts; verify and push.
+- [x] Update the same contracts; verify and push.
+
+
+Validation: 118/118 tests and strict full-top lint passed. Direct RTL fault
+checks confirm stores do not change locals or stack data/tags on invalid
+slots, depth or value types. UART-pin execution uses Verilog-2001 elaboration.
 
 ## Task 3: COPY/SWAP (#3)
 

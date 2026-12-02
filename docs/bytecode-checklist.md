@@ -29,7 +29,7 @@ Python's arbitrary-precision integer behavior is not implemented.
 
 | Inventory | Entries | Current implementation |
 | --- | ---: | --- |
-| Ordinary execution instructions | 118 | 12 instruction names, mostly partial |
+| Ordinary execution instructions | 118 | 15 instruction names, mostly partial |
 | Inline cache marker | 1 | Partial layout support |
 | Instrumented instructions | 21 | None |
 | Internal/reserved entries | 3 | None; scope decisions required |
@@ -153,9 +153,9 @@ and differential tests against CPython, not just a decoder case.
 - [ ] `SET_UPDATE` (109)
 - [ ] `STORE_ATTR` (110)
 - [ ] `STORE_DEREF` (111)
-- [ ] `STORE_FAST` (112)
-- [ ] `STORE_FAST_LOAD_FAST` (113)
-- [ ] `STORE_FAST_STORE_FAST` (114)
+- [x] `STORE_FAST` (112) — **Partial:** INTEGER stores to argument locals 0/1 only; checked depth/tags and CPython fused ordering, including aliases.
+- [x] `STORE_FAST_LOAD_FAST` (113) — **Partial:** INTEGER stores to argument locals 0/1 only; checked depth/tags and CPython fused ordering, including aliases.
+- [x] `STORE_FAST_STORE_FAST` (114) — **Partial:** INTEGER stores to argument locals 0/1 only; checked depth/tags and CPython fused ordering, including aliases.
 - [ ] `STORE_GLOBAL` (115)
 - [ ] `STORE_NAME` (116)
 - [ ] `SWAP` (117)

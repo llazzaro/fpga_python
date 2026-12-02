@@ -24,7 +24,61 @@ SOURCE = (ROOT / "examples/add.py").read_text()
 CALL_SOURCE = (ROOT / 'examples/function_call.py').read_text()
 
 
+STORE_SOURCES = (
+    'def add(a,b): a=a+b; return a',
+    'def add(a,b): b=a-b; return b',
+    'def add(a,b): a,b=b,a; return a-b',
+    'def add(a,b): a=a+b; b=a-b; return a+b',
+    'def leaf(a,b): a=a+b; return a\ndef add(a,b): a=a-b; return leaf(b,a)+a+b',
+)
+
+
+def store_cases():
+    # Inputs are a=8, b=3. Return a-b to make order and aliases observable.
+    tail = bytes([89, 1, 44, 10]) + bytes(10) + bytes([35, 0])
+    cases = [(bytes([86, 1, 112, 0]), 0), (bytes([86, 0, 112, 1]), 0)]
+    for first in (0, 1):
+        for second in (0, 1):
+            arg = first*16 + second
+            # store b in first; load second (possibly updated), then store a.
+            loaded = 3 if second == first or second == 1 else 8
+            final_b = 3
+            cases.append((bytes([86, 1, 113, arg, 112, 0]), loaded-final_b))
+            # Stack [a,b]: first gets b, second then gets a (last store wins).
+            expected = {(0,0): 5, (0,1): -5, (1,0): 5, (1,1): 0}[first,second]
+            cases.append((bytes([89, 1, 114, arg]), expected))
+    return [(bytes([128, 0])+body+tail, expected) for body, expected in cases]
+
+
 class ExportTests(unittest.TestCase):
+    def test_local_stores_preserve_compiler_bytes_and_native_aliases(self):
+        seen = set()
+        for source in STORE_SOURCES:
+            namespace = {}; exec(source, namespace)
+            image = compile_function(source)
+            self.assertEqual(image.code, namespace['add'].__code__.co_code)
+            self.assertEqual(load_image(image.to_bytes()), image)
+            for function in (image.functions if isinstance(image, CPythonBundle) else (image,)):
+                seen.update(function.code[::2])
+        self.assertTrue({112, 113, 114} <= seen)
+        for code, _ in store_cases():
+            self.assertEqual(load_image(CPythonImage(code).to_bytes()).code, code)
+
+    def test_local_stores_validate_slots_stack_and_tags(self):
+        for opcode in (112, 113, 114):
+            for arg in range(256):
+                valid = arg <= 1 if opcode == 112 else arg >> 4 <= 1 and arg & 15 <= 1
+                if not valid:
+                    with self.subTest(opcode=opcode, arg=arg), self.assertRaisesRegex(ValueError, 'local'):
+                        CPythonImage(bytes([128,0,89,1,opcode,arg,35,0])).validate()
+            for depth in range(2 if opcode == 114 else 1):
+                code = bytes([128,0])+bytes([86,0])*depth+bytes([opcode,0,35,0])
+                with self.assertRaisesRegex(ValueError, 'underflow'):
+                    CPythonImage(code).validate()
+            code = bytes([128,0,92,1])+bytes(8)+bytes([opcode,0,35,0])
+            with self.assertRaisesRegex(ValueError, 'integer'):
+                CPythonImage(code).validate((0,255,255,255), 1, 8)
+
     def test_small_constants_preserve_compiler_bytes_and_domain(self):
         for value in (0, 1, 254, 255):
             source = f'def add(a,b): return {value}'
@@ -219,6 +273,53 @@ class ExportTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('verilator'), 'requires Verilator')
 class NativeSystemTests(unittest.TestCase):
+    def test_local_stores_compiled_assignments_calls_and_reinitialization(self):
+        actions = []; expected = []; seq = 0
+        for source in STORE_SOURCES:
+            namespace = {}; exec(source, namespace)
+            seq += 1
+            actions += self.command(UPLOAD, seq, compile_function(source).to_bytes())
+            for a,b in ((8,3), (-7,12), (0,0), (8,3)):
+                seq += 1
+                actions += self.command(RUN, seq, struct.pack('<Iii',1000,a,b))
+                expected.append((seq, namespace['add'](a,b)))
+        frames, _ = self.simulate(actions)
+        for seq, value in expected:
+            outputs, done = self.completion(frames, seq)
+            self.assertEqual((outputs, done[0]), ([value], 0))
+
+    def test_local_stores_native_aliases_and_order(self):
+        actions = []
+        for index, (code, _) in enumerate(store_cases()):
+            actions += self.command(UPLOAD,index*2+1,CPythonImage(code).to_bytes())
+            actions += self.command(RUN,index*2+2,struct.pack('<Iii',100,8,3))
+        frames, _ = self.simulate(actions)
+        for index, (_, value) in enumerate(store_cases()):
+            outputs, done = self.completion(frames,index*2+2)
+            self.assertEqual((outputs,done[0]),([value],0),index)
+
+    def test_local_stores_device_faults_and_reset_recovery(self):
+        cases = []
+        for opcode in (112,113,114):
+            for arg in ((2,255) if opcode == 112 else (2,16+2,32,255)):
+                cases.append((bytes([128,0,89,1,opcode,arg,35,0]),3))
+            for depth in range(2 if opcode == 114 else 1):
+                cases.append((bytes([128,0])+bytes([86,0])*depth+bytes([opcode,0,35,0]),4))
+        actions = []
+        for index, (code, _) in enumerate(cases):
+            raw = struct.pack('<4sII',b'CP14',VERSION_WORD,len(code))+code+bytes(-len(code)%8)
+            actions += self.command(UPLOAD,index*2+1,raw)
+            actions += self.command(RUN,index*2+2,struct.pack('<Iii',100,8,3))
+        seq = len(cases)*2+1
+        actions += self.command(RESET,seq)
+        actions += self.command(UPLOAD,seq+1,compile_function(STORE_SOURCES[0]).to_bytes())
+        actions += self.command(RUN,seq+2,struct.pack('<Iii',100,8,3))
+        frames, _ = self.simulate(actions)
+        for index, (_, status) in enumerate(cases):
+            values, done = self.completion(frames,index*2+2)
+            self.assertEqual((values,done[0]),([],status))
+        self.assertEqual(self.completion(frames,seq+2)[0],[11])
+
     def test_small_constants_compiled_single_bundle_and_repeated_runs(self):
         sources = ['def add(a,b): return a+1']
         sources += [f'def add(a,b): return {v}' for v in (0, 1, 254, 255)]
@@ -764,6 +865,60 @@ def entry(a,b): return second(a,b)+a
 
 @unittest.skipUnless(shutil.which('iverilog') and shutil.which('vvp'), 'requires Icarus Verilog')
 class NativeBoardTests(unittest.TestCase):
+    def test_store_faults_leave_locals_and_stack_unchanged(self):
+        cases = []
+        for opcode in (112,113,114):
+            cases += [(opcode, 2 if opcode == 112 else 32, 2, 0, 0, 3)]
+            cases += [(opcode, 0, 0, 0, 0, 4)]
+            cases += [(opcode, 0, 2, 0, tag, 2) for tag in (1,2)]
+        cases += [(114,0,1,0,0,4), (114,0,2,1,0,2), (114,0,2,2,0,2)]
+        checks = []
+        for opcode, arg, depth, left_tag, right_tag, status in cases:
+            line = int.from_bytes(bytes([128,0,89,1,opcode,arg,35,0]), 'little')
+            checks.append(f"""
+ reset=1;@(negedge clk);reset=0;
+ load_we=1;load_opcode=32'h{line & 0xffffffff:08x};load_operand=32'h{line >> 32:08x};
+ @(negedge clk);load_we=0;start=1;@(negedge clk);start=0;
+ wait(dut.state==dut.DECODE && pc==4);@(negedge clk);
+ dut.sp=4'd{depth};dut.right_type=2'd{right_tag};dut.left_type=2'd{left_tag};
+ wait(done);@(negedge clk);
+ if(status!=4'd{status} || out_valid || dut.locals0!=8 || dut.locals1!=3 ||
+    dut.sp!=4'd{depth} || dut.stack[0]!=8 || dut.stack[1]!=3 ||
+    dut.stack_type[0]!=0 || dut.stack_type[1]!=0)
+  $fatal(1,"fault wrote local/stack state: opcode {opcode}, arg {arg}, depth {depth}, tags {left_tag}/{right_tag}");
+""")
+        bench = '''
+`timescale 1ns/1ps
+module store_fault_test;
+reg clk=0, reset=1, start=0, load_we=0;
+reg [31:0] load_opcode=0,load_operand=0;
+wire out_valid,busy,done;wire signed [31:0] out_data;
+wire [3:0] status;wire [31:0] instructions,cycles;wire [8:0] pc;
+always #5 clk=~clk;
+cpython_vm dut(clk,reset,start,load_we,8'd0,load_opcode,load_operand,
+ 9'd8,32'd100,1'b0,32'd8,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc);
+initial begin
+ repeat(3) @(negedge clk);
+ CHECKS
+ $finish;
+end
+initial begin #100000; $fatal(1,"store faults timed out");end
+endmodule
+'''.replace('CHECKS', '\n'.join(checks))
+        with tempfile.TemporaryDirectory() as directory:
+            testbench=Path(directory)/'test.v';testbench.write_text(bench)
+            executable=Path(directory)/'sim'
+            subprocess.run(['iverilog','-g2001','-Wall','-s','store_fault_test','-o',str(executable),
+                            str(testbench),str(ROOT/'rtl/cpython_vm.v')],
+                           capture_output=True,text=True,check=True)
+            result=subprocess.run(['vvp',str(executable)],capture_output=True,text=True,timeout=10)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_local_stores_through_uart_pins(self):
+        image = compile_function(STORE_SOURCES[2]).to_bytes()
+        self.check_uart([(UPLOAD,image),(RUN,struct.pack('<Iii',100,8,3)),
+                         (RUN,struct.pack('<Iii',100,-7,12))], [-5,19], [6,6])
+
     def test_small_constants_through_uart_pins(self):
         image = compile_function('def add(a,b): return a+1').to_bytes()
         commands = [(UPLOAD, image), (RUN, struct.pack('<Iii', 100, 41, 0)),

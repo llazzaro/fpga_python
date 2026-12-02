@@ -25,7 +25,8 @@ module cpython_vm (
     localparam RESUME=8'd128, LOAD_FAST=8'd84, LOAD_FAST_BORROW=8'd86,
                LOAD_PAIR=8'd87, LOAD_PAIR_OWNED=8'd89,
                BINARY_OP=8'd44, RETURN_VALUE=8'd35, NOP=8'd27,
-               LOAD_GLOBAL=8'd92, CALL=8'd52, UNARY_NEGATIVE=8'd41, LOAD_SMALL_INT=8'd94;
+               LOAD_GLOBAL=8'd92, CALL=8'd52, UNARY_NEGATIVE=8'd41, LOAD_SMALL_INT=8'd94,
+               STORE_FAST=8'd112, STORE_FAST_LOAD_FAST=8'd113, STORE_FAST_STORE_FAST=8'd114;
     localparam INTEGER=2'd0, FUNCTION=2'd1, NULL_VALUE=2'd2;
     (* ram_style = "block" *) reg [63:0] code_memory [0:255];
     reg [63:0] code_line;
@@ -84,6 +85,7 @@ module cpython_vm (
     reg signed [31:0] first_local, second_local, decoded_binary, decoded_negative;
     reg decoded_multiply;
     reg [7:0] decoded_immediate;
+    reg signed [31:0] decoded_store_load;
     reg [63:0] product, multiplicand;
     reg [31:0] multiplier;
     reg [4:0] multiply_bit;
@@ -179,6 +181,9 @@ module cpython_vm (
                     decoded_binary <= binary_result[31:0];
                     decoded_negative <= negative[31:0];
                     decoded_immediate <= fetched_operand;
+                    // STORE_FAST_LOAD_FAST reads the local after storing, including aliases.
+                    decoded_store_load <= fetched_operand[7:4] == fetched_operand[3:0] ?
+                                          right_value : (fetched_operand[0] ? locals1 : locals0);
                     decoded_multiply <= fetched_operand == 8'd5;
                     call_function_id <= callable_value[1:0];
                     call_base_line <= function_start[callable_value[1:0]][10:3];
@@ -200,6 +205,17 @@ module cpython_vm (
                             if (fetched_operand[7:4] > 4'd1 || fetched_operand[3:0] > 4'd1)
                                 decoded_fault <= INVALID_ADDRESS;
                             else if (sp + 4'd2 > stack_limit) decoded_fault <= STACK_OVERFLOW;
+                        end
+                        STORE_FAST, STORE_FAST_LOAD_FAST, STORE_FAST_STORE_FAST: begin
+                            if ((fetched_instruction[7:0] == STORE_FAST && fetched_operand > 8'd1) ||
+                                (fetched_instruction[7:0] != STORE_FAST &&
+                                 (fetched_operand[7:4] > 4'd1 || fetched_operand[3:0] > 4'd1)))
+                                decoded_fault <= INVALID_ADDRESS;
+                            else if (sp < (fetched_instruction[7:0] == STORE_FAST_STORE_FAST ? 4'd2 : 4'd1))
+                                decoded_fault <= STACK_UNDERFLOW;
+                            else if (right_type != INTEGER ||
+                                     (fetched_instruction[7:0] == STORE_FAST_STORE_FAST && left_type != INTEGER))
+                                decoded_fault <= INVALID_OPCODE;
                         end
                         UNARY_NEGATIVE: begin
                             if (fetched_operand != 0) decoded_fault <= INVALID_OPCODE;
@@ -260,6 +276,25 @@ module cpython_vm (
                             stack[push_index] <= first_local; stack_type[push_index] <= INTEGER;
                             stack[pair_index] <= second_local; stack_type[pair_index] <= INTEGER;
                             sp <= sp + 4'd2;
+                        end
+                        STORE_FAST: begin
+                            if (decoded_immediate[0]) locals1 <= right_value;
+                            else locals0 <= right_value;
+                            sp <= sp - 4'd1;
+                        end
+                        STORE_FAST_LOAD_FAST: begin
+                            if (decoded_immediate[4]) locals1 <= right_value;
+                            else locals0 <= right_value;
+                            stack[top_index] <= decoded_store_load; stack_type[top_index] <= INTEGER;
+                        end
+                        STORE_FAST_STORE_FAST: begin
+                            // High nibble stores TOS first; low nibble stores TOS1 last.
+                            // Explicit priority preserves the second store when slots alias.
+                            if (!decoded_immediate[0]) locals0 <= left_value;
+                            else if (!decoded_immediate[4]) locals0 <= right_value;
+                            if (decoded_immediate[0]) locals1 <= left_value;
+                            else if (decoded_immediate[4]) locals1 <= right_value;
+                            sp <= sp - 4'd2;
                         end
                         UNARY_NEGATIVE: begin
                             stack[top_index] <= decoded_negative;

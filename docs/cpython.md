@@ -63,7 +63,8 @@ wrapping. This is an explicitly bounded integer execution subset, not CPython's
 arbitrary-precision object runtime.
 
 Supported native instructions are `RESUME 0`, `NOP`, `LOAD_FAST`,
-`LOAD_FAST_BORROW`, the two fused local-load variants, `LOAD_SMALL_INT`, `BINARY_OP 0` (addition),
+`LOAD_FAST_BORROW`, the two fused local-load variants, `LOAD_SMALL_INT`,
+`STORE_FAST`, `STORE_FAST_LOAD_FAST`, `STORE_FAST_STORE_FAST`, `BINARY_OP 0` (addition),
 `BINARY_OP 5` (multiplication), `BINARY_OP 10` (subtraction), `UNARY_NEGATIVE`
 and `RETURN_VALUE`.
 Bundles additionally support statically resolved `LOAD_GLOBAL`
@@ -76,6 +77,28 @@ native/keyword calls, loops, heap allocation and FastAPI are future work.
 `cpython_vm.v` is an FPGA bytecode processor; no MicroBlaze or CPU running the
 CPython C interpreter is involved. The host validates and packages bytecode,
 uploads it and displays the FPGA's returned integer.
+
+## Updating argument locals
+
+`STORE_FAST` (112) pops an INTEGER into local 0 or 1. Packed operands for
+`STORE_FAST_LOAD_FAST` (113) and `STORE_FAST_STORE_FAST` (114) use the high
+nibble for the first local and the low nibble for the second; each must be
+0 or 1. The fused store/load first stores TOS and then replaces it with the
+selected local's value, forwarding the newly stored value when slots alias.
+The fused double store assigns TOS to the first local, then TOS1 to the
+second and pops both. The second store wins when both destinations match.
+For example, `def add(a,b): a=a+b; return a` runs without rewriting code.
+
+All store operands, required depth and INTEGER tags are checked before any
+local or stack write. Hardware faults are `INVALID_ADDRESS` for unsupported
+slots, `STACK_UNDERFLOW` for missing values and `INVALID_OPCODE` for
+FUNCTION/NULL tags, in that priority order. Locals remain integer-only.
+Calls save the current, potentially modified locals and restore them on
+return. Each run reloads both locals from its new arguments. The signature
+still requires exactly two argument locals; no local-count metadata is added.
+Store/load forwarding is registered in DECODE and writes in EXECUTE; there
+are no extra execution cycles or new arithmetic paths. Physical timing of
+the added selection paths has not been measured.
 
 ## Small integer constants
 
