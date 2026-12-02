@@ -10,7 +10,7 @@ from .compiler import compile_source
 from .vm import run
 
 
-def main(argv=None) -> int:
+def _parser():
     parser = argparse.ArgumentParser(prog="fpga-python")
     commands = parser.add_subparsers(dest="command", required=True)
     compile_cmd = commands.add_parser("compile", help="compile source into a binary image")
@@ -46,62 +46,89 @@ def main(argv=None) -> int:
     native_hw.add_argument("--budget", type=int, default=100_000)
     native_hw.add_argument("--timeout", type=float, default=10.0)
     native_hw.add_argument("--json", action="store_true")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def _compile(args):
+    program = compile_source(args.source.read_text(), str(args.source))
+    args.output.write_bytes(program.to_bytes())
+    return 0
+
+
+def _disassemble(args):
+    print(Program.from_bytes(args.image.read_bytes()).disassemble())
+    return 0
+
+
+def _program(args):
+    if args.image:
+        return Program.from_bytes(args.input.read_bytes())
+    return compile_source(args.input.read_text(), str(args.input))
+
+
+def _native_image(path, function, is_image=False):
+    from .cpython import load_image, compile_function
+    if is_image:
+        return load_image(path.read_bytes())
+    return compile_function(path.read_text(), function, str(path))
+
+
+def _native_compile(args):
+    image = _native_image(args.source, args.function)
+    args.output.write_bytes(image.to_bytes())
+    return 0
+
+
+def _native_disassemble(args):
+    from .cpython import load_image
+    print(load_image(args.image.read_bytes()).disassemble())
+    return 0
+
+
+def _show_result(result, as_json, extra):
+    if as_json:
+        print(json.dumps({"outputs": result.outputs, "status": result.status.name,
+                          "instructions": result.instructions, **extra}))
+    else:
+        for value in result.outputs:
+            print(value)
+    if result.status != Status.HALTED:
+        print(f"VM fault: {result.status.name}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _run(args):
+    result = run(_program(args), args.budget)
+    return _show_result(result, args.json, {"pc": result.pc})
+
+
+def _hardware(args):
+    from .transport import run_on_port
+    result = run_on_port(args.port, _program(args).to_bytes(), args.budget, args.timeout)
+    return _show_result(result, args.json, {"cycles": result.cycles})
+
+
+def _native_hardware(args):
+    from .transport import run_cpython_on_port
+    image = _native_image(args.input, args.function, args.image)
+    result = run_cpython_on_port(args.port, image.to_bytes(), args.a, args.b,
+                                 args.budget, args.timeout)
+    return _show_result(result, args.json, {"cycles": result.cycles,
+                        "bytecode": "CPython 3.14.4", "code_hex": image.code.hex()})
+
+
+_COMMANDS = {
+    "compile": _compile, "disassemble": _disassemble, "run": _run,
+    "hardware": _hardware, "cpython-compile": _native_compile,
+    "cpython-disassemble": _native_disassemble, "cpython-hardware": _native_hardware,
+}
+
+
+def main(argv=None) -> int:
+    args = _parser().parse_args(argv)
     try:
-        if args.command.startswith("cpython-"):
-            from .cpython import load_image, compile_function
-            if args.command == "cpython-compile":
-                image = compile_function(args.source.read_text(), args.function, str(args.source))
-                args.output.write_bytes(image.to_bytes())
-                return 0
-            if args.command == "cpython-disassemble":
-                print(load_image(args.image.read_bytes()).disassemble())
-                return 0
-            from .transport import run_cpython_on_port
-            image = (load_image(args.input.read_bytes()) if args.image else
-                     compile_function(args.input.read_text(), args.function, str(args.input)))
-            result = run_cpython_on_port(args.port, image.to_bytes(), args.a, args.b,
-                                         args.budget, args.timeout)
-            if args.json:
-                print(json.dumps({"outputs": result.outputs, "status": result.status.name,
-                                  "instructions": result.instructions, "cycles": result.cycles,
-                                  "bytecode": "CPython 3.14.4", "code_hex": image.code.hex()}))
-            else:
-                for value in result.outputs:
-                    print(value)
-            if result.status != Status.HALTED:
-                print(f"VM fault: {result.status.name}", file=sys.stderr)
-                return 1
-            return 0
-        if args.command == "compile":
-            program = compile_source(args.source.read_text(), str(args.source))
-            args.output.write_bytes(program.to_bytes())
-            return 0
-        if args.command == "disassemble":
-            print(Program.from_bytes(args.image.read_bytes()).disassemble())
-            return 0
-        program = (Program.from_bytes(args.input.read_bytes()) if args.image else
-                   compile_source(args.input.read_text(), str(args.input)))
-        if args.command == "hardware":
-            from .transport import run_on_port
-            result = run_on_port(args.port, program.to_bytes(), args.budget, args.timeout)
-        else:
-            result = run(program, args.budget)
-        if args.json:
-            record = {"outputs": result.outputs, "status": result.status.name,
-                      "instructions": result.instructions}
-            if args.command == "hardware":
-                record["cycles"] = result.cycles
-            else:
-                record["pc"] = result.pc
-            print(json.dumps(record))
-        else:
-            for value in result.outputs:
-                print(value)
-        if result.status != Status.HALTED:
-            print(f"VM fault: {result.status.name}", file=sys.stderr)
-            return 1
-        return 0
+        return _COMMANDS[args.command](args)
     except (ValueError, OSError, TimeoutError, SyntaxError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
