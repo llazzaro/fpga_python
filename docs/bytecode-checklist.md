@@ -29,7 +29,7 @@ Python's arbitrary-precision integer behavior is not implemented.
 
 | Inventory | Entries | Current implementation |
 | --- | ---: | --- |
-| Ordinary execution instructions | 118 | 11 instruction names, mostly partial |
+| Ordinary execution instructions | 118 | 12 instruction names, mostly partial |
 | Inline cache marker | 1 | Partial layout support |
 | Instrumented instructions | 21 | None |
 | Internal/reserved entries | 3 | None; scope decisions required |
@@ -135,7 +135,7 @@ and differential tests against CPython, not just a decoder case.
 - [ ] `LOAD_FROM_DICT_OR_GLOBALS` (91)
 - [x] `LOAD_GLOBAL` (92) — Partial: statically mapped bundled function references, with NULL call sentinel only.
 - [ ] `LOAD_NAME` (93)
-- [ ] `LOAD_SMALL_INT` (94)
+- [x] `LOAD_SMALL_INT` (94) — **Partial:** unsigned immediate 0..255 with INTEGER tag and checked stack capacity; no constant pool or general objects.
 - [ ] `LOAD_SPECIAL` (95)
 - [ ] `LOAD_SUPER_ATTR` (96)
 - [ ] `MAKE_CELL` (97)

@@ -63,19 +63,38 @@ wrapping. This is an explicitly bounded integer execution subset, not CPython's
 arbitrary-precision object runtime.
 
 Supported native instructions are `RESUME 0`, `NOP`, `LOAD_FAST`,
-`LOAD_FAST_BORROW`, the two fused local-load variants, `BINARY_OP 0` (addition),
+`LOAD_FAST_BORROW`, the two fused local-load variants, `LOAD_SMALL_INT`, `BINARY_OP 0` (addition),
 `BINARY_OP 5` (multiplication), `BINARY_OP 10` (subtraction), `UNARY_NEGATIVE`
 and `RETURN_VALUE`.
 Bundles additionally support statically resolved `LOAD_GLOBAL`
 and positional `CALL 2`. Export rejects unsupported operations, local slots, closures,
 generators/coroutines, malformed cache layout and invalid stack use. The FPGA
 independently checks opcode, local index, stack bounds, code bounds, arithmetic
-overflow and instruction budget. General Python objects, constants, imports,
+overflow and instruction budget. General Python objects, constant pools, imports,
 native/keyword calls, loops, heap allocation and FastAPI are future work.
 
 `cpython_vm.v` is an FPGA bytecode processor; no MicroBlaze or CPU running the
 CPython C interpreter is involved. The host validates and packages bytecode,
 uploads it and displays the FPGA's returned integer.
+
+## Small integer constants
+
+`LOAD_SMALL_INT` (94) pushes its unsigned one-byte operand (0..255) as an
+INTEGER, advances two bytes and consumes one instruction. CPython 3.14.4's
+[compiler](https://github.com/python/cpython/blob/v3.14.4/Python/flowgraph.c)
+selects this opcode only for exact integers in that range; its
+[runtime](https://github.com/python/cpython/blob/v3.14.4/Python/bytecodes.c)
+indexes the immortal small-integer table. Every one-byte operand is valid;
+`EXTENDED_ARG` remains unsupported. A literal 256 or negative literal uses
+`LOAD_CONST` and is still rejected. No constants table is added to CP14/CF14.
+For example, `def add(a,b): return a+1` runs unchanged, including its caches.
+
+The host and FPGA check stack capacity before a push; the FPGA reports
+`STACK_OVERFLOW` without changing the stack on a full frame. `INT_MAX + 1`
+reports the existing arithmetic `OVERFLOW`. The immediate is registered at
+DECODE before EXECUTE writes the stack, with no new arithmetic datapath or
+extra execution cycles. New physical synthesis/timing measurements are not
+part of this change.
 
 ## Integer multiplication
 

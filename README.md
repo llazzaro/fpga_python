@@ -28,7 +28,7 @@ answer.
 ## What works today
 
 - **Native CPython bytecode:** integer addition, subtraction, multiplication and negation,
-  argument loads, returns, and calls between statically defined Python functions.
+  small nonnegative integer constants, argument loads, returns, and calls between statically defined Python functions.
 - **Bounded call frames:** nested calls, up to four functions and four active
   frames, with explicit faults when limits are exceeded.
 - **A separate custom VM:** integer variables, addition, comparisons, `while`
@@ -111,6 +111,7 @@ image formats. Features in one path do not imply support in the other.
 | No operation | `NOP 0` | Advances to the next instruction |
 | Load an argument | `LOAD_FAST`, `LOAD_FAST_BORROW` | Local slots 0 and 1 |
 | Load two arguments | `LOAD_FAST_LOAD_FAST`, `LOAD_FAST_BORROW_LOAD_FAST_BORROW` | Fused loads of local slots 0 and 1, including repeated slots |
+| Small integer constants | `LOAD_SMALL_INT` | Immediate values 0 through 255 |
 | Integer addition | `BINARY_OP 0` | Signed 32-bit `+`; overflow produces a fault |
 | Integer subtraction | `BINARY_OP 10` | Signed 32-bit `-`; overflow produces a fault |
 | Integer multiplication | `BINARY_OP 5` | Signed 32-bit `*`; full 64-bit product checked for overflow; 32 extra core cycles |
@@ -123,7 +124,7 @@ image formats. Features in one path do not imply support in the other.
 Each function has two argument locals and at most 256 code bytes. A single
 function image has four operand-stack entries; bundled functions have eight
 entries per frame, with at most four functions and four active frames.
-Recursion is bounded by that frame limit. Comparisons, loops, constants,
+Recursion is bounded by that frame limit. Comparisons, loops, general constant pools,
 additional local variables, keyword calls, builtin calls, and native calls are
 not supported by this path.
 
@@ -206,7 +207,7 @@ The [GitHub Actions workflow](.github/workflows/tests.yml) runs on pushes to
 | Software | Compiler, bytecode formats, reference VM, CLI, transport, and native export; uploads generated fixtures as an artifact |
 | RTL | Native and custom cores, framed loader, UART, board elaboration, and UART-pin simulations |
 
-The suite currently contains **107 tests**. Simulator-dependent tests skip when
+The suite currently contains **111 tests**. Simulator-dependent tests skip when
 their tools are missing locally; CI installs those tools. Physical-board checks
 require hardware and the separate vendor toolchain and are run outside CI.
 

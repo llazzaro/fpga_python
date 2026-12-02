@@ -22,6 +22,7 @@ RESUME, LOAD_FAST, LOAD_FAST_BORROW = 128, 84, 86
 LOAD_PAIR, LOAD_PAIR_OWNED, BINARY_OP, RETURN_VALUE, NOP = 87, 89, 44, 35, 27
 LOAD_GLOBAL, CALL = 92, 52
 UNARY_NEGATIVE = 41
+LOAD_SMALL_INT = 94
 MAX_FUNCTIONS = 4
 DIRECTORY_SIZE = 40
 
@@ -52,6 +53,9 @@ class CPythonImage:
             if opcode == RESUME:
                 if pc != 0 or arg != 0:
                     raise ValueError("only initial RESUME 0 is supported")
+            elif opcode == LOAD_SMALL_INT:
+                # The pinned compiler emits 0..255; all byte operands are valid.
+                stack.append('int')
             elif opcode in (LOAD_FAST, LOAD_FAST_BORROW):
                 if arg > 1:
                     raise ValueError("only the two argument locals are supported")

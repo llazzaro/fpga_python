@@ -25,7 +25,7 @@ module cpython_vm (
     localparam RESUME=8'd128, LOAD_FAST=8'd84, LOAD_FAST_BORROW=8'd86,
                LOAD_PAIR=8'd87, LOAD_PAIR_OWNED=8'd89,
                BINARY_OP=8'd44, RETURN_VALUE=8'd35, NOP=8'd27,
-               LOAD_GLOBAL=8'd92, CALL=8'd52, UNARY_NEGATIVE=8'd41;
+               LOAD_GLOBAL=8'd92, CALL=8'd52, UNARY_NEGATIVE=8'd41, LOAD_SMALL_INT=8'd94;
     localparam INTEGER=2'd0, FUNCTION=2'd1, NULL_VALUE=2'd2;
     (* ram_style = "block" *) reg [63:0] code_memory [0:255];
     reg [63:0] code_line;
@@ -83,6 +83,7 @@ module cpython_vm (
     reg [3:0] decoded_fault;
     reg signed [31:0] first_local, second_local, decoded_binary, decoded_negative;
     reg decoded_multiply;
+    reg [7:0] decoded_immediate;
     reg [63:0] product, multiplicand;
     reg [31:0] multiplier;
     reg [4:0] multiply_bit;
@@ -177,6 +178,7 @@ module cpython_vm (
                     second_local <= fetched_operand[0] ? locals1 : locals0;
                     decoded_binary <= binary_result[31:0];
                     decoded_negative <= negative[31:0];
+                    decoded_immediate <= fetched_operand;
                     decoded_multiply <= fetched_operand == 8'd5;
                     call_function_id <= callable_value[1:0];
                     call_base_line <= function_start[callable_value[1:0]][10:3];
@@ -187,6 +189,9 @@ module cpython_vm (
                     case (fetched_instruction[7:0])
                         RESUME: if (pc != 0 || fetched_operand != 0) decoded_fault <= INVALID_OPCODE;
                         NOP: if (fetched_operand != 0) decoded_fault <= INVALID_OPCODE;
+                        LOAD_SMALL_INT: begin
+                            if (sp == stack_limit) decoded_fault <= STACK_OVERFLOW;
+                        end
                         LOAD_FAST, LOAD_FAST_BORROW: begin
                             if (fetched_operand > 8'd1) decoded_fault <= INVALID_ADDRESS;
                             else if (sp == stack_limit) decoded_fault <= STACK_OVERFLOW;
@@ -243,6 +248,10 @@ module cpython_vm (
                     if (decoded_fault != HALTED) finish(decoded_fault);
                     else case (opcode)
                         RESUME, NOP: begin end
+                        LOAD_SMALL_INT: begin
+                            stack[push_index] <= {24'd0,decoded_immediate};
+                            stack_type[push_index] <= INTEGER; sp <= sp + 4'd1;
+                        end
                         LOAD_FAST, LOAD_FAST_BORROW: begin
                             stack[push_index] <= second_local; stack_type[push_index] <= INTEGER;
                             sp <= sp + 4'd1;

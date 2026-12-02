@@ -25,6 +25,23 @@ CALL_SOURCE = (ROOT / 'examples/function_call.py').read_text()
 
 
 class ExportTests(unittest.TestCase):
+    def test_small_constants_preserve_compiler_bytes_and_domain(self):
+        for value in (0, 1, 254, 255):
+            source = f'def add(a,b): return {value}'
+            namespace = {}; exec(source, namespace)
+            image = compile_function(source)
+            self.assertEqual(image.code, namespace['add'].__code__.co_code)
+            self.assertIn(bytes([94, value]), image.code)
+            self.assertEqual(load_image(image.to_bytes()), image)
+        # Every encoded byte is valid. 256 needs LOAD_CONST, not EXTENDED_ARG.
+        for value in range(256):
+            CPythonImage(bytes([128, 0, 94, value, 35, 0])).validate()
+        for value in (-1, 256):
+            with self.assertRaisesRegex(ValueError, 'unsupported CPython instruction LOAD_CONST'):
+                compile_function(f'def add(a,b): return {value}')
+        with self.assertRaisesRegex(ValueError, 'exceeds 4'):
+            CPythonImage(bytes([128, 0]) + bytes([94, 1]) * 5 + bytes([35, 0])).validate()
+
     def test_multiplication_preserves_compiler_bytes_and_caches(self):
         for expression in ('a*b', 'b*a', 'a*(a-b)', '-(a*b)'):
             with self.subTest(expression=expression):
@@ -202,6 +219,44 @@ class ExportTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('verilator'), 'requires Verilator')
 class NativeSystemTests(unittest.TestCase):
+    def test_small_constants_compiled_single_bundle_and_repeated_runs(self):
+        sources = ['def add(a,b): return a+1']
+        sources += [f'def add(a,b): return {v}' for v in (0, 1, 254, 255)]
+        sources += ['def leaf(a,b): return a+1\ndef add(a,b): return leaf(a,b)+1']
+        actions = []; expected = []; seq = 0
+        for source in sources:
+            namespace = {}; exec(source, namespace)
+            seq += 1
+            actions += self.command(UPLOAD, seq, compile_function(source).to_bytes())
+            for a, b in ((20, 22), (-7, 12), (0, 0)):
+                seq += 1
+                actions += self.command(RUN, seq, struct.pack('<Iii', 100, a, b))
+                expected.append((seq, namespace['add'](a,b)))
+        frames, _ = self.simulate(actions)
+        for seq, value in expected:
+            outputs, done = self.completion(frames, seq)
+            self.assertEqual((outputs, done[0]), ([value], 0))
+
+    def test_small_constant_stack_capacity_overflow_and_reset_recovery(self):
+        add_one = compile_function('def add(a,b): return a+1')
+        full = bytes([128, 0]) + bytes([94, 255])*4
+        valid = full + (bytes([44, 0])+bytes(10))*3 + bytes([35, 0])
+        invalid = full + bytes([94, 0, 35, 0])
+        raw = struct.pack('<4sII', b'CP14', VERSION_WORD, len(invalid)) + invalid + bytes(-len(invalid)%8)
+        actions = self.command(UPLOAD, 1, raw)
+        actions += self.command(RUN, 2, struct.pack('<Iii', 100, 0, 0))
+        actions += self.command(RESET, 3)
+        actions += self.command(UPLOAD, 4, CPythonImage(valid).to_bytes())
+        actions += self.command(RUN, 5, struct.pack('<Iii', 100, 0, 0))
+        actions += self.command(UPLOAD, 6, add_one.to_bytes())
+        actions += self.command(RUN, 7, struct.pack('<Iii', 100, (1<<31)-1, 0))
+        actions += self.command(RUN, 8, struct.pack('<Iii', 100, 41, 0))
+        frames, _ = self.simulate(actions)
+        for seq, values, status, count in ((2, [], 5, 6), (5, [1020], 0, 9),
+                                           (7, [], 1, 4), (8, [42], 0, 5)):
+            outputs, done = self.completion(frames, seq)
+            self.assertEqual((outputs, done[:2]), (values, (status, count)))
+
     def command(self, kind, sequence, payload=b''):
         return [('send',encode_frame(Frame(kind,sequence,payload))),('wait',2000)]
 
@@ -709,6 +764,12 @@ def entry(a,b): return second(a,b)+a
 
 @unittest.skipUnless(shutil.which('iverilog') and shutil.which('vvp'), 'requires Icarus Verilog')
 class NativeBoardTests(unittest.TestCase):
+    def test_small_constants_through_uart_pins(self):
+        image = compile_function('def add(a,b): return a+1').to_bytes()
+        commands = [(UPLOAD, image), (RUN, struct.pack('<Iii', 100, 41, 0)),
+                    (RUN, struct.pack('<Iii', 100, -1, 0))]
+        self.check_uart(commands, [42, 0], [5, 5])
+
     def test_reset_during_multiplication_discards_partial_product(self):
         image = compile_function('def multiply(a,b): return a*b', 'multiply')
         padded = image.code + bytes(-len(image.code) % 8)
