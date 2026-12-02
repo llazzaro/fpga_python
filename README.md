@@ -236,20 +236,18 @@ and pull requests. Include relevant tests when changing instructions, runtime
 behavior, or the serial protocol, and update the corresponding contract docs.
 
 Enable the tracked pre-commit hook in each clone, with `project-health` available
-on your Git process's `PATH` and the CPython 3.14.4 `.venv` from Quick start:
+on your Git process's `PATH`:
 
 ```sh
 git config --local core.hooksPath .githooks
 ```
 
-The hook first runs `project-health check --staged --fail-on-new --format console`
-on the staged snapshot against HEAD. It then runs the full test suite with
-`.venv/bin/python -m unittest discover -s tests -v` against the working tree.
-The health scan excludes unstaged edits; the tests include them. New or worsened
-health findings, configured gate failures, analysis errors, failing tests, or
-missing required tools block the commit. Simulator-dependent tests follow the
-suite's existing skip behavior when their tools are unavailable. Git hook
-configuration is local to each clone; repeat the setup command after cloning.
+The hook runs `project-health check --staged --fail-on-new --format console`.
+It scans the staged snapshot against HEAD, so unstaged edits are excluded.
+New or worsened findings, configured gate failures, analysis errors, or a missing
+`project-health` executable block the commit. The scan prints a readable report;
+it does not execute project tests or build commands. Git hook configuration is
+local to each clone; repeat the setup command after cloning.
 
 ## License
 
