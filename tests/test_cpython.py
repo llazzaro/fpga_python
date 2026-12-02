@@ -334,7 +334,32 @@ class NativeImageExportTests(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which('verilator'), 'requires Verilator')
-class NativeSystemTests(unittest.TestCase):
+class NativeSystemCase(unittest.TestCase):
+    def command(self, kind, sequence, payload=b''):
+        return [('send',encode_frame(Frame(kind,sequence,payload))),('wait',2000)]
+
+    def simulate(self, actions):
+        result=run_actions(actions,native=True)
+        decoder=Decoder();frames=decoder.feed(bytes.fromhex(result['tx_hex']))
+        self.assertEqual(decoder.errors,0)
+        return frames,result
+
+    def reply(self,frames,sequence,command,status=0):
+        replies=[f for f in frames if f.kind==REPLY and f.sequence==sequence]
+        self.assertEqual(len(replies),1,(sequence,frames))
+        self.assertEqual(replies[0].payload[:2],bytes([command,status]))
+
+    def completion(self,frames,sequence):
+        events=[f for f in frames if f.sequence==sequence and f.kind!=REPLY]
+        self.assertTrue(events)
+        self.assertEqual(events[-1].kind,DONE)
+        self.assertEqual(sum(f.kind==DONE for f in events),1)
+        self.assertTrue(all(f.kind==OUTPUT for f in events[:-1]))
+        return [struct.unpack('<i',f.payload)[0] for f in events[:-1]],struct.unpack('<BQQ',events[-1].payload)
+
+
+
+class NativeStackSystemTests(NativeSystemCase):
     def test_stack_operations_native_order_and_deepest_bundle_indexes(self):
         cases=[(CPythonImage(code),value) for code,value in stack_cases()]
         sub=bytes([44,10])+bytes(10)
@@ -416,6 +441,9 @@ class NativeSystemTests(unittest.TestCase):
             self.assertEqual((values,done[0]),([],status),index)
         self.assertEqual(self.completion(frames,seq)[0],[2])
 
+
+
+class NativeLocalSystemTests(NativeSystemCase):
     def test_local_stores_compiled_assignments_calls_and_reinitialization(self):
         actions = []; expected = []; seq = 0
         for source in STORE_SOURCES:
@@ -463,6 +491,9 @@ class NativeSystemTests(unittest.TestCase):
             self.assertEqual((values,done[0]),([],status))
         self.assertEqual(self.completion(frames,seq+2)[0],[11])
 
+
+
+class NativeConstantSystemTests(NativeSystemCase):
     def test_small_constants_compiled_single_bundle_and_repeated_runs(self):
         sources = ['def add(a,b): return a+1']
         sources += [f'def add(a,b): return {v}' for v in (0, 1, 254, 255)]
@@ -501,28 +532,9 @@ class NativeSystemTests(unittest.TestCase):
             outputs, done = self.completion(frames, seq)
             self.assertEqual((outputs, done[:2]), (values, (status, count)))
 
-    def command(self, kind, sequence, payload=b''):
-        return [('send',encode_frame(Frame(kind,sequence,payload))),('wait',2000)]
 
-    def simulate(self, actions):
-        result=run_actions(actions,native=True)
-        decoder=Decoder();frames=decoder.feed(bytes.fromhex(result['tx_hex']))
-        self.assertEqual(decoder.errors,0)
-        return frames,result
 
-    def reply(self,frames,sequence,command,status=0):
-        replies=[f for f in frames if f.kind==REPLY and f.sequence==sequence]
-        self.assertEqual(len(replies),1,(sequence,frames))
-        self.assertEqual(replies[0].payload[:2],bytes([command,status]))
-
-    def completion(self,frames,sequence):
-        events=[f for f in frames if f.sequence==sequence and f.kind!=REPLY]
-        self.assertTrue(events)
-        self.assertEqual(events[-1].kind,DONE)
-        self.assertEqual(sum(f.kind==DONE for f in events),1)
-        self.assertTrue(all(f.kind==OUTPUT for f in events[:-1]))
-        return [struct.unpack('<i',f.payload)[0] for f in events[:-1]],struct.unpack('<BQQ',events[-1].payload)
-
+class NativeMultiplicationSystemTests(NativeSystemCase):
     def test_multiplication_full_width_boundaries_and_repeated_calls(self):
         minimum, maximum = -(1 << 31), (1 << 31) - 1
         pairs = [(0, 0), (minimum, 0), (0, minimum), (minimum, 1), (1, minimum),
@@ -609,6 +621,9 @@ class NativeSystemTests(unittest.TestCase):
         values, done = self.completion(frames, 10)
         self.assertEqual((values, done[:2]), ([24], (0, 4)))
 
+
+
+class NativeSubtractionSystemTests(NativeSystemCase):
     def test_subtraction_operand_order_boundaries_overflow_and_repeated_calls(self):
         minimum, maximum = -(1 << 31), (1 << 31) - 1
         pairs = [(20, 22), (22, 20), (-7, 12), (7, -12), (0, 0), (-7, -12),
@@ -697,6 +712,9 @@ class NativeSystemTests(unittest.TestCase):
         values, done = self.completion(frames, seq + 3)
         self.assertEqual((values, done[:2]), ([5], (0, 4)))
 
+
+
+class NativeNegationSystemTests(NativeSystemCase):
     def test_unary_negation_repeated_calls_boundaries_and_overflow(self):
         for expression, slot in (('-a', 0), ('-b', 1), ('-(-a)', 0)):
             with self.subTest(expression=expression):
@@ -778,22 +796,6 @@ class NativeSystemTests(unittest.TestCase):
         outputs, done = self.completion(frames, 12)
         self.assertEqual((outputs, done[:2]), ([-8], (0, 4)))
 
-    def test_many_runtime_arguments_one_unchanged_upload(self):
-        image=compile_function(SOURCE)
-        pairs=[(20,22),(-7,12),(0,0),(125,126),(-(1<<31),0),((1<<31)-1,0),(-100,-200)]
-        rng=random.Random(3144)
-        pairs += [(rng.randrange(-1000000,1000000),rng.randrange(-1000000,1000000)) for _ in range(30)]
-        actions=self.command(UPLOAD,1,image.to_bytes())
-        for seq,(a,b) in enumerate(pairs,2):
-            actions+=self.command(RUN,seq,struct.pack('<Iii',100,a,b))
-        frames,_=self.simulate(actions)
-        self.reply(frames,1,UPLOAD)
-        for seq,(a,b) in enumerate(pairs,2):
-            self.reply(frames,seq,RUN)
-            outputs,done=self.completion(frames,seq)
-            self.assertEqual(outputs,[a+b],(a,b))
-            self.assertEqual(done[:2],(0,4))
-
     def test_negation_at_maximum_code_and_stack_capacity(self):
         maximum_code = bytes([128, 0]) + bytes([27, 0]) * 124 + bytes([86, 1, 41, 0, 35, 0])
         self.assertEqual(len(maximum_code), 256)
@@ -809,6 +811,9 @@ class NativeSystemTests(unittest.TestCase):
             outputs, done = self.completion(frames, seq)
             self.assertEqual((outputs, done[:2]), ([expected], (0, count)))
 
+
+
+class NativeCallSystemTests(NativeSystemCase):
     def test_real_call_repeated_arguments_one_upload(self):
         bundle=compile_function(CALL_SOURCE,'entry')
         pairs=[(20,22),(-7,12),(125,126),(-(1<<31),0),((1<<31)-1,0),(0,0)]
@@ -914,6 +919,25 @@ def entry(a,b): return second(a,b)+a
             self.assertEqual(values,[42])
             self.assertEqual(done[:2],(0,4 if index==1 else 9))
 
+
+
+class NativeExecutionSystemTests(NativeSystemCase):
+    def test_many_runtime_arguments_one_unchanged_upload(self):
+        image=compile_function(SOURCE)
+        pairs=[(20,22),(-7,12),(0,0),(125,126),(-(1<<31),0),((1<<31)-1,0),(-100,-200)]
+        rng=random.Random(3144)
+        pairs += [(rng.randrange(-1000000,1000000),rng.randrange(-1000000,1000000)) for _ in range(30)]
+        actions=self.command(UPLOAD,1,image.to_bytes())
+        for seq,(a,b) in enumerate(pairs,2):
+            actions+=self.command(RUN,seq,struct.pack('<Iii',100,a,b))
+        frames,_=self.simulate(actions)
+        self.reply(frames,1,UPLOAD)
+        for seq,(a,b) in enumerate(pairs,2):
+            self.reply(frames,seq,RUN)
+            outputs,done=self.completion(frames,seq)
+            self.assertEqual(outputs,[a+b],(a,b))
+            self.assertEqual(done[:2],(0,4))
+
     def test_decoder_executes_locals_not_a_hardwired_adder(self):
         actions=[]
         functions=[('return a',8),('return b',3),('return a+a',16),('return b+b',6),('return (a+b)+a',19)]
@@ -936,18 +960,6 @@ def entry(a,b): return second(a,b)+a
             self.assertEqual(done[:2],(status,count))
             self.assertEqual(outputs,[3] if status==0 else [])
 
-    def test_native_format_and_run_length_required(self):
-        from fpga_python.compiler import compile_source
-        actions=self.command(UPLOAD,1,compile_source('print(42)').to_bytes())
-        actions+=self.command(RUN,2,struct.pack('<Iii',100,20,22))
-        actions+=self.command(UPLOAD,3,compile_function(SOURCE).to_bytes())
-        actions+=self.command(RUN,4,struct.pack('<I',100))
-        actions+=self.command(RESET,5)
-        actions+=self.command(RUN,6,struct.pack('<Iii',100,20,22))
-        frames,_=self.simulate(actions)
-        for seq,command,status in [(1,UPLOAD,8),(2,RUN,7),(3,UPLOAD,0),(4,RUN,4),(5,RESET,0),(6,RUN,7)]:
-            self.reply(frames,seq,command,status)
-
     def test_bad_native_opcode_and_stack_rejected_on_device(self):
         # Bypass host validation to exercise the hardware's own fault paths.
         codes=[(bytes([128,0,44,1,35,0]),2),
@@ -965,6 +977,21 @@ def entry(a,b): return second(a,b)+a
             values,done=self.completion(frames,index*2+2)
             self.assertEqual(values,[])
             self.assertEqual(done[0],status)
+
+
+
+class NativeLoaderSystemTests(NativeSystemCase):
+    def test_native_format_and_run_length_required(self):
+        from fpga_python.compiler import compile_source
+        actions=self.command(UPLOAD,1,compile_source('print(42)').to_bytes())
+        actions+=self.command(RUN,2,struct.pack('<Iii',100,20,22))
+        actions+=self.command(UPLOAD,3,compile_function(SOURCE).to_bytes())
+        actions+=self.command(RUN,4,struct.pack('<I',100))
+        actions+=self.command(RESET,5)
+        actions+=self.command(RUN,6,struct.pack('<Iii',100,20,22))
+        frames,_=self.simulate(actions)
+        for seq,command,status in [(1,UPLOAD,8),(2,RUN,7),(3,UPLOAD,0),(4,RUN,4),(5,RESET,0),(6,RUN,7)]:
+            self.reply(frames,seq,command,status)
 
     def test_native_corruption_and_partial_upload_disable_old_code(self):
         image=compile_function(SOURCE).to_bytes()
@@ -1007,6 +1034,7 @@ def entry(a,b): return second(a,b)+a
         frames,_=self.simulate(actions)
         self.assertEqual(self.completion(frames,2)[0],[126])
         self.assertEqual(self.completion(frames,4)[0],[42])
+
 
 
 @unittest.skipUnless(shutil.which('iverilog') and shutil.which('vvp'), 'requires Icarus Verilog')
