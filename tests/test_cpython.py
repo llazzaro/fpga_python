@@ -18,7 +18,8 @@ from fpga_python.constants import (
     ConstantEnvelope, ConstantRecord, INT_MAX, INT_MIN, KIND_INT32,
 )
 from fpga_python.cpython import (CPythonImage, CPythonBundle, compile_function,
-                                 compile_module, load_image, integer_argument, VERSION_WORD)
+                                 compile_module, function_constants, load_image,
+                                  integer_argument, VERSION_WORD)
 from fpga_python._cpython_instructions import (
     BINARY_OP, COPY, SWAP, TAG_BOOL, TAG_INT, TAG_NONE, _binary, _stack, _Validation,
 )
@@ -168,6 +169,102 @@ class NativeStackExportTests(unittest.TestCase):
 
 
 
+class NativeLoadConstExportTests(unittest.TestCase):
+    """LOAD_CONST (82) host codec: exact compiler bytes plus a typed envelope."""
+
+    @staticmethod
+    def _pinned(source, name='add'):
+        namespace = {}; exec(source, namespace)
+        return namespace[name].__code__
+
+    def test_load_const_preserves_compiler_operand_and_code_bytes(self):
+        # The concrete example: freshly compiled return -1 / return 256 keeps
+        # the exact pinned 3.14.4 co_code, including the plain co_consts
+        # operand, and owns zero inline cache units.
+        for source in ('def add(a,b): return -1', 'def add(a,b): return 256',
+                       'def add(a,b): return 300', 'def add(a,b): return a+300',
+                       'def add(a,b): return -2147483648',
+                       'def add(a,b): return 2147483647'):
+            with self.subTest(source=source):
+                code = self._pinned(source)
+                image = compile_function(source)
+                self.assertEqual(image.code, code.co_code)
+                self.assertIn(bytes([82]), image.code)
+                self.assertEqual(load_image(image.to_bytes()), image)
+                loads = [i for i in dis.get_instructions(code)
+                         if i.opname == 'LOAD_CONST']
+                self.assertTrue(loads)
+                for instruction in loads:
+                    unit = image.code[instruction.offset:instruction.offset+2]
+                    self.assertEqual(unit, bytes([82, instruction.arg]))
+                    self.assertEqual(code.co_consts[instruction.arg],
+                                     instruction.argval)
+                lines = image.disassemble()
+                self.assertIn('LOAD_CONST', lines)
+
+    def test_function_constants_keeps_co_consts_extents(self):
+        cases = {
+            'def add(a,b): return -1': [(1, -1)],           # artifact 1 at extent 0 skipped
+            'def add(a,b): return 256': [(0, 256)],
+            'def add(a,b): return 300': [(0, 300)],
+            'def add(a,b): return a+300': [(0, 300)],
+            'def add(a,b): return -2147483648': [(1, -2147483648)],
+            'def add(a,b): return 2147483647': [(0, 2147483647)],
+            'def add(a,b): return a-b': [],
+        }
+        for source, expected in cases.items():
+            with self.subTest(source=source):
+                code = self._pinned(source)
+                compile_function(source)  # The image itself must validate.
+                envelope = function_constants(code)
+                self.assertEqual([(r.index, r.value) for r in envelope.records],
+                                 expected)
+                # The serialized envelope round-trips through the #156 codec.
+                self.assertEqual(
+                    ConstantEnvelope.from_bytes(envelope.to_bytes()), envelope)
+
+    def test_load_const_rejects_unsupported_constant_domain(self):
+        for source in ('def add(a,b): return None', 'def add(a,b): return "x"',
+                       'def add(a,b): return True', 'def add(a,b): return 0.5',
+                       'def add(a,b): return 2**40', 'def add(a,b): return (1,2)'):
+            with self.subTest(source=source):
+                with self.assertRaisesRegex(ValueError, 'signed-int32 constant'):
+                    compile_function(source)
+                with self.assertRaisesRegex(ValueError, 'signed-int32 constant'):
+                    function_constants(self._pinned(source))
+        # CF14 bundles share one device constant table across functions, so
+        # per-function extents would collide: bundles stay rejected.
+        with self.assertRaisesRegex(ValueError, 'single-function images only'):
+            compile_module('def leaf(a,b): return -1\ndef entry(a,b): return leaf(a,b)+1')
+        with self.assertRaisesRegex(ValueError, 'single-function images only'):
+            CPythonBundle((CPythonImage(bytes([128, 0, 82, 0, 35, 0])),),
+                         ((255,)*4,), 0).validate()
+        # A raw LOAD_CONST image without constants still validates structurally
+        # (the device faults the extent at execution); the bundle context
+        # rejects it, and it is never silently enabled on the host.
+        CPythonImage(bytes([128, 0, 82, 0, 35, 0])).validate()
+        with self.assertRaisesRegex(ValueError, 'single-function images only'):
+            CPythonImage(bytes([128, 0, 82, 0, 35, 0])).validate(constants=False)
+
+    def test_host_session_sends_image_constants_and_arguments(self):
+        from fpga_python.transport import CPythonSession
+        from tests.test_transport import FakePort
+        port = FakePort()
+        session = CPythonSession(port)
+        code = self._pinned('def add(a,b): return -1')
+        image = compile_function('def add(a,b): return -1')
+        envelope = function_constants(code)
+        session.upload(image.to_bytes())
+        session.upload_constants(envelope)
+        session.call(20, 22)
+        self.assertEqual([c.kind for c in port.commands],
+                         [UPLOAD, UPLOAD_CONSTANTS, RUN])
+        self.assertEqual(port.commands[0].payload, image.to_bytes())
+        self.assertEqual(port.commands[1].payload, envelope.to_bytes())
+        self.assertEqual(port.commands[2].payload, struct.pack('<Iii', 100000, 20, 22))
+
+
+
 class NativeArithmeticExportTests(unittest.TestCase):
     def test_small_constants_preserve_compiler_bytes_and_domain(self):
         for value in (0, 1, 254, 255):
@@ -177,12 +274,12 @@ class NativeArithmeticExportTests(unittest.TestCase):
             self.assertEqual(image.code, namespace['add'].__code__.co_code)
             self.assertIn(bytes([94, value]), image.code)
             self.assertEqual(load_image(image.to_bytes()), image)
-        # Every encoded byte is valid. 256 needs LOAD_CONST, not EXTENDED_ARG.
+        # Every encoded byte is valid. 256 needs LOAD_CONST, not EXTENDED_ARG;
+        # literals beyond the small-int domain are exercised with their
+        # constants by NativeLoadConstExportTests below.
         for value in range(256):
             CPythonImage(bytes([128, 0, 94, value, 35, 0])).validate()
-        for value in (-1, 256):
-            with self.assertRaisesRegex(ValueError, 'unsupported CPython instruction LOAD_CONST'):
-                compile_function(f'def add(a,b): return {value}')
+        self.assertIn(bytes([94, 255]), compile_function('def add(a,b): return 255').code)
         with self.assertRaisesRegex(ValueError, 'exceeds 4'):
             CPythonImage(bytes([128, 0]) + bytes([94, 1]) * 5 + bytes([35, 0])).validate()
 
@@ -801,6 +898,106 @@ class NativeConstantTableSystemTests(NativeSystemCase):
         self.assertEqual(state[0], 2)  # RUNNING
         self.assertEqual(state[1], 3)  # image and constants both still valid
         self.assertEqual(self.completion(frames, 3)[0], [460])
+
+
+
+class NativeLoadConstSystemTests(NativeSystemCase):
+    """Issue #79 first milestone: execute LOAD_CONST (82) for int32 constants."""
+
+    @staticmethod
+    def _function(source):
+        namespace = {}; exec(source, namespace)
+        code = namespace['add'].__code__
+        return namespace['add'], compile_function(source), function_constants(code)
+
+    def test_concrete_example_runs_unchanged_through_the_loader(self):
+        # Freshly compiled return -1 / return 256 (plus the domain's other
+        # bounds) upload as exact compiler bytes plus a typed envelope; the
+        # expected results come from pinned CPython 3.14.4 execution.
+        sources = ('def add(a,b): return -1', 'def add(a,b): return 256',
+                   'def add(a,b): return 300', 'def add(a,b): return a+300',
+                   'def add(a,b): return -2147483648',
+                   'def add(a,b): return 2147483647')
+        actions = []; expected = []; seq = 0
+        for source in sources:
+            function, image, envelope = self._function(source)
+            seq += 1; actions += self.command(UPLOAD, seq, image.to_bytes())
+            seq += 1; actions += self.command(UPLOAD_CONSTANTS, seq, envelope.to_bytes())
+            for a, b in ((20, 22), (-7, 12), (0, 0)):
+                seq += 1
+                actions += self.command(RUN, seq, struct.pack('<Iii', 100, a, b))
+                expected.append((seq, function(a, b)))
+        frames, _ = self.simulate(actions)
+        for seq, value in expected:
+            outputs, done = self.completion(frames, seq)
+            self.assertEqual((outputs, done[0]), ([value], 0), (seq, value))
+
+    def test_constant_and_image_upload_order_is_independent(self):
+        function, image, envelope = self._function('def add(a,b): return 300')
+        actions = self.command(UPLOAD_CONSTANTS, 1, envelope.to_bytes())
+        actions += self.command(UPLOAD, 2, image.to_bytes())
+        actions += self.command(RUN, 3, struct.pack('<Iii', 100, 20, 22))
+        frames, _ = self.simulate(actions)
+        self.assertEqual(self.completion(frames, 3)[0], [function(20, 22)])
+
+    def test_reset_and_reupload_control_constant_availability(self):
+        function, image, envelope = self._function('def add(a,b): return -1')
+        actions = self.command(UPLOAD, 1, image.to_bytes())
+        actions += self.command(UPLOAD_CONSTANTS, 2, envelope.to_bytes())
+        actions += self.command(RUN, 3, struct.pack('<Iii', 100, 20, 22))
+        actions += self.command(RESET, 4)
+        actions += self.command(UPLOAD, 5, image.to_bytes())
+        # RESET dropped the published table: the same image now faults
+        # instead of serving a constant nobody uploaded.
+        actions += self.command(RUN, 6, struct.pack('<Iii', 100, 20, 22))
+        actions += self.command(UPLOAD_CONSTANTS, 7, envelope.to_bytes())
+        actions += self.command(RUN, 8, struct.pack('<Iii', 100, 20, 22))
+        frames, _ = self.simulate(actions)
+        self.assertEqual(self.completion(frames, 3)[0], [function(20, 22)])
+        self.assertEqual(self.completion(frames, 6)[1][:2], (3, 2))  # INVALID_ADDRESS
+        self.assertEqual(self.completion(frames, 8)[0], [function(20, 22)])
+
+    def test_missing_extents_fault_without_serving_stale_entries(self):
+        # A shorter replacement must not leak entries from the previous,
+        # larger table: LOAD_CONST of a dropped extent is a bad index.
+        larger = ConstantEnvelope((ConstantRecord(0, KIND_INT32, 7),
+                                   ConstantRecord(1, KIND_INT32, 9))).to_bytes()
+        smaller = ConstantEnvelope((ConstantRecord(0, KIND_INT32, 7),)).to_bytes()
+        loads_zero = CPythonImage(bytes([128, 0, 82, 0, 35, 0])).to_bytes()
+        loads_one = CPythonImage(bytes([128, 0, 82, 1, 35, 0])).to_bytes()
+        actions = self.command(UPLOAD, 1, loads_zero)
+        actions += self.command(UPLOAD_CONSTANTS, 2, larger)
+        actions += self.command(RUN, 3, struct.pack('<Iii', 100, 20, 22))
+        actions += self.command(UPLOAD, 4, loads_one)
+        actions += self.command(UPLOAD_CONSTANTS, 5, smaller)
+        actions += self.command(RUN, 6, struct.pack('<Iii', 100, 20, 22))
+        frames, _ = self.simulate(actions)
+        self.assertEqual(self.completion(frames, 3)[0], [7])
+        self.assertEqual(self.completion(frames, 6)[1][:2], (3, 2))  # INVALID_ADDRESS
+        # Without any envelope the same image faults too.
+        actions = self.command(UPLOAD, 1, loads_one)
+        actions += self.command(RUN, 2, struct.pack('<Iii', 100, 20, 22))
+        frames, _ = self.simulate(actions)
+        self.assertEqual(self.completion(frames, 2)[1][:2], (3, 2))
+
+    def test_load_const_stack_capacity_fault(self):
+        # LOAD_CONST owns zero cache units: five two-byte units fill the
+        # four-entry single-function stack before the fifth push. The host
+        # codec rejects the depth first; the device check is exercised
+        # through a raw image, like every other device fault fixture.
+        code = bytes([128, 0]) + bytes([82, 0]) * 5 + bytes([35, 0])
+        with self.assertRaisesRegex(ValueError, 'exceeds 4'):
+            CPythonImage(code).validate()
+        image = struct.pack('<4sII', b'CP14', VERSION_WORD, len(code)) + code + bytes(-len(code) % 8)
+        envelope = ConstantEnvelope((ConstantRecord(0, KIND_INT32, 7),)).to_bytes()
+        actions = self.command(UPLOAD, 1, image)
+        actions += self.command(UPLOAD_CONSTANTS, 2, envelope)
+        actions += self.command(RUN, 3, struct.pack('<Iii', 100, 20, 22))
+        frames, _ = self.simulate(actions)
+        outputs, done = self.completion(frames, 3)
+        self.assertEqual(outputs, [])
+        self.assertEqual(done[0], 5)  # STACK_OVERFLOW
+        self.assertEqual(done[1], 6)   # the faulting push is attempted
 
 
 
@@ -1490,12 +1687,14 @@ module stack_fault_test;
 reg clk=0,reset=1,start=0,load_we=0;
 reg [31:0] load_opcode=0,load_operand=0;
 reg constant_load_we=0;reg [7:0] constant_load_addr=0;reg [31:0] constant_load_value=0;
+reg constants_valid=0;reg constant_map_clear=0;
 wire out_valid,busy,done;wire signed [31:0] out_data;
 wire [3:0] status;wire [31:0] instructions,cycles;wire [8:0] pc;
 always #5 clk=~clk;
 cpython_vm dut(clk,reset,start,load_we,8'd0,load_opcode,load_operand,
  9'd8,32'd100,1'b0,32'd8,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc,
- constant_load_we,constant_load_addr,constant_load_value);
+ constant_load_we,constant_load_addr,constant_load_value,
+ constants_valid,constant_map_clear);
 initial begin
  repeat(3) @(negedge clk);
  CHECKS
@@ -1550,12 +1749,14 @@ module copy_swap_tag_test;
 reg clk=0,reset=1,start=0,load_we=0;
 reg [31:0] load_opcode=0,load_operand=0;
 reg constant_load_we=0;reg [7:0] constant_load_addr=0;reg [31:0] constant_load_value=0;
+reg constants_valid=0;reg constant_map_clear=0;
 wire out_valid,busy,done;wire signed [31:0] out_data;
 wire [3:0] status;wire [31:0] instructions,cycles;wire [8:0] pc;
 always #5 clk=~clk;
 cpython_vm dut(clk,reset,start,load_we,8'd0,load_opcode,load_operand,
  9'd8,32'd100,1'b0,32'd3,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc,
- constant_load_we,constant_load_addr,constant_load_value);
+ constant_load_we,constant_load_addr,constant_load_value,
+ constants_valid,constant_map_clear);
 initial begin
  repeat(3) @(negedge clk);
  CHECKS
@@ -1611,12 +1812,14 @@ module store_fault_test;
 reg clk=0, reset=1, start=0, load_we=0;
 reg [31:0] load_opcode=0,load_operand=0;
 reg constant_load_we=0;reg [7:0] constant_load_addr=0;reg [31:0] constant_load_value=0;
+reg constants_valid=0;reg constant_map_clear=0;
 wire out_valid,busy,done;wire signed [31:0] out_data;
 wire [3:0] status;wire [31:0] instructions,cycles;wire [8:0] pc;
 always #5 clk=~clk;
 cpython_vm dut(clk,reset,start,load_we,8'd0,load_opcode,load_operand,
  9'd8,32'd100,1'b0,32'd8,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc,
- constant_load_we,constant_load_addr,constant_load_value);
+ constant_load_we,constant_load_addr,constant_load_value,
+ constants_valid,constant_map_clear);
 initial begin
  repeat(3) @(negedge clk);
  CHECKS
@@ -1670,12 +1873,14 @@ module local_init_test;
 reg clk=0, reset=1, start=0, load_we=0;
 reg [31:0] load_opcode=0,load_operand=0;
 reg constant_load_we=0;reg [7:0] constant_load_addr=0;reg [31:0] constant_load_value=0;
+reg constants_valid=0;reg constant_map_clear=0;
 wire out_valid,busy,done;wire signed [31:0] out_data;
 wire [3:0] status;wire [31:0] instructions,cycles;wire [8:0] pc;
 always #5 clk=~clk;
 cpython_vm dut(clk,reset,start,load_we,8'd0,load_opcode,load_operand,
  9'd8,32'd100,1'b0,32'd8,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc,
- constant_load_we,constant_load_addr,constant_load_value);
+ constant_load_we,constant_load_addr,constant_load_value,
+ constants_valid,constant_map_clear);
 initial begin
  repeat(3) @(negedge clk);
  CHECKS
@@ -1721,6 +1926,7 @@ reg clk=0, reset=1, start=0, load_we=0, out_ready=0;
 reg [7:0] load_addr=0;
 reg [31:0] load_opcode=0, load_operand=0;
 reg constant_load_we=0; reg [7:0] constant_load_addr=0; reg [31:0] constant_load_value=0;
+reg constants_valid=0; reg constant_map_clear=0;
 reg signed [31:0] arg0=0, arg1=0;
 wire out_valid, busy, done;
 wire signed [31:0] out_data;
@@ -1732,7 +1938,8 @@ always #5 clk=~clk;
 cpython_vm dut(clk,reset,start,load_we,load_addr,load_opcode,load_operand,
                9'd18,32'd4,1'b0,arg0,arg1,out_ready,out_valid,out_data,
                busy,done,status,instruction_count,cycle_count,pc,
-               constant_load_we,constant_load_addr,constant_load_value);
+               constant_load_we,constant_load_addr,constant_load_value,
+ constants_valid,constant_map_clear);
 task write_line;
  input [7:0] address; input [31:0] low, high;
  begin
@@ -1866,6 +2073,22 @@ class NativeConstantTableBoardTests(unittest.TestCase):
                           (3,bytes([RESET,0])),
                           (4,bytes([UPLOAD_CONSTANTS,0]))])
         self.assertFalse(any(f.kind in (OUTPUT,DONE) for f in frames))
+
+
+
+class NativeLoadConstBoardTests(NativeBoardCase):
+    def test_load_const_through_uart_pins(self):
+        # End-to-end on the board top: image, typed envelope and run
+        # arguments all travel through the framed UART pins.
+        source='def add(a,b): return -1'
+        namespace={};exec(source,namespace)
+        image=compile_function(source)
+        envelope=function_constants(namespace['add'].__code__)
+        commands=[(UPLOAD,image.to_bytes()),
+                  (UPLOAD_CONSTANTS,envelope.to_bytes()),
+                  (RUN,struct.pack('<Iii',100,20,22)),
+                  (RUN,struct.pack('<Iii',100,-7,12))]
+        self.check_uart(commands,[-1,-1],[3,3])
 
 
 

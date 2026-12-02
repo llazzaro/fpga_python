@@ -146,8 +146,8 @@ INTEGER, advances two bytes and consumes one instruction. CPython 3.14.4's
 selects this opcode only for exact integers in that range; its
 [runtime](https://github.com/python/cpython/blob/v3.14.4/Python/bytecodes.c)
 indexes the immortal small-integer table. Every one-byte operand is valid;
-`EXTENDED_ARG` remains unsupported. A literal 256 or negative literal uses
-`LOAD_CONST` and is still rejected. No constants table is added to CP14/CF14.
+`EXTENDED_ARG` remains unsupported. A literal 256 or a negative literal uses
+`LOAD_CONST`, covered below. No constants table is added to CF14 bundles.
 For example, `def add(a,b): return a+1` runs unchanged, including its caches.
 
 The host and FPGA check stack capacity before a push; the FPGA reports
@@ -156,6 +156,33 @@ reports the existing arithmetic `OVERFLOW`. The immediate is registered at
 DECODE before EXECUTE writes the stack, with no new arithmetic datapath or
 extra execution cycles. New physical synthesis/timing measurements are not
 part of this change.
+
+## Signed integer constants
+
+`LOAD_CONST` (82) pushes the constant its plain co_consts-index operand
+names, advancing two bytes with zero inline cache units, and consumes one
+instruction. The constant travels separately through the transactional
+`UPLOAD_CONSTANTS` table (issue #157): the host `function_constants` helper
+builds a typed envelope from exactly the constants a function's `LOAD_CONST`
+instructions reference, keeping each co_consts position as the device extent,
+and the image bytes stay the exact pinned compiler output. For example,
+`def add(a,b): return -1` compiles to `LOAD_CONST 1` with co_consts
+`(1, -1)`; the unreferenced artifact `1` does not travel.
+
+Only signed 32-bit integers are admitted. The host rejects None, bool, float,
+string, aggregate, and out-of-int32 constants at compile time; the device
+faults `INVALID_ADDRESS` when the table is unpublished, the extent was never
+uploaded, or a shorter replacement dropped it — a stale entry is never served
+silently, because the core's per-extent validity bits are dropped whenever an
+idle `UPLOAD_CONSTANTS` frame is recognized and on RESET. The table is
+device-global state: it persists across runs, is invalidated by RESET, and is
+not frame-local. CF14 bundles share one device table across functions, so
+per-function co_consts extents would collide; `LOAD_CONST` stays rejected in
+bundle validation until per-function tables exist. Stack capacity is checked
+at DECODE like every push. The constant is registered at DECODE (a
+synchronous table read) before EXECUTE writes the INTEGER-tagged stack entry;
+DECODE/EXECUTE boundaries are unchanged. Physical timing of the added table
+read port has not been measured.
 
 ## Integer multiplication
 

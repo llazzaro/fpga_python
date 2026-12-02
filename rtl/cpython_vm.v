@@ -19,7 +19,9 @@ module cpython_vm (
     output reg [8:0] pc,
     input wire constant_load_we,
     input wire [7:0] constant_load_addr,
-    input wire [31:0] constant_load_value
+    input wire [31:0] constant_load_value,
+    input wire constants_valid,
+    input wire constant_map_clear
 );
     localparam FETCH=3'd0, DECODE=3'd1, EXECUTE=3'd2, RETURN_WAIT=3'd3, MULTIPLY=3'd4;
     localparam HALTED=4'd0, OVERFLOW=4'd1, INVALID_OPCODE=4'd2,
@@ -30,6 +32,7 @@ module cpython_vm (
                BINARY_OP=8'd44, RETURN_VALUE=8'd35, NOP=8'd27,
                LOAD_GLOBAL=8'd92, CALL=8'd52, CALL_INTRINSIC_1=8'd53,
                CALL_INTRINSIC_2=8'd54, UNARY_NEGATIVE=8'd41, LOAD_SMALL_INT=8'd94,
+               LOAD_CONST=8'd82,
                STORE_FAST=8'd112, STORE_FAST_LOAD_FAST=8'd113, STORE_FAST_STORE_FAST=8'd114,
                COPY=8'd59, SWAP=8'd117;
     // Tagged operand stack: each entry pairs a 32-bit value with a 3-bit type
@@ -40,12 +43,16 @@ module cpython_vm (
     localparam INTEGER=3'd0, FUNCTION=3'd1, NULL_VALUE=3'd2, NONE=3'd4;
     (* ram_style = "block" *) reg [63:0] code_memory [0:255];
     // Signed int32 constant table, one entry per envelope record extent. The
-    // loader writes it while a validated UPLOAD_CONSTANTS frame streams in;
-    // no opcode reads it yet, so LOAD_CONST execution stays excluded (#157)
-    // and the publish bit (constants_valid) remains loader-owned.
-    /* verilator lint_off UNUSEDSIGNAL */
+    // loader writes it while a validated UPLOAD_CONSTANTS frame streams in.
+    // constant_valid marks exactly the extents of the last reception: the
+    // loader's constant_map_clear pulse drops it on recognition and RESET
+    // clears it, so a shorter or rejected replacement can never serve a
+    // stale entry through LOAD_CONST (#157, #79).
     (* ram_style = "block" *) reg [31:0] constant_table [0:255];
-    /* verilator lint_on UNUSEDSIGNAL */
+    reg [255:0] constant_valid;
+    // Registered DECODE-stage read of the addressed constant, mirroring the
+    // FETCH-stage code_line read so the table keeps a synchronous BRAM port.
+    reg [31:0] constant_line;
     reg [63:0] code_line;
     reg [7:0] opcode;
     reg [2:0] state;
@@ -147,10 +154,14 @@ module cpython_vm (
                 function_globals[directory_load_index] <= load_operand;
             end
         end
-        // Constant table commits: the loader only drives this port while the
-        // device is idle and the envelope records validate record by record.
-        if (constant_load_we && !busy && !reset && !start)
+        if (reset) constant_valid <= 256'd0;
+        else if (constant_map_clear) constant_valid <= 256'd0;
+        else if (constant_load_we && !busy && !start) begin
             constant_table[constant_load_addr] <= constant_load_value;
+            constant_valid[constant_load_addr] <= 1'b1;
+        end
+        if (busy && state == DECODE)
+            constant_line <= constant_table[fetched_operand];
         if (busy && state == FETCH && pc < length && instruction_count < budget) begin
             code_line <= code_memory[fetch_line_address];
             left_value <= stack[left_index]; right_value <= stack[top_index];
@@ -232,6 +243,16 @@ module cpython_vm (
                         NOP: if (fetched_operand != 0) decoded_fault <= INVALID_OPCODE;
                         LOAD_SMALL_INT: begin
                             if (sp == stack_limit) decoded_fault <= STACK_OVERFLOW;
+                        end
+                        LOAD_CONST: begin
+                            // The operand is a plain co_consts index in pinned
+                            // 3.14.4 and the opcode owns zero cache units, so
+                            // every one-byte index fits the 256-entry table.
+                            // An unpublished table or a missing extent is a bad
+                            // index: never serve a stale entry silently.
+                            if (!constants_valid || !constant_valid[fetched_operand])
+                                decoded_fault <= INVALID_ADDRESS;
+                            else if (sp == stack_limit) decoded_fault <= STACK_OVERFLOW;
                         end
                         LOAD_FAST, LOAD_FAST_BORROW: begin
                             if (fetched_operand > 8'd1) decoded_fault <= INVALID_ADDRESS;
@@ -334,6 +355,10 @@ module cpython_vm (
                         RESUME, NOP: begin end
                         LOAD_SMALL_INT: begin
                             stack[push_index] <= {24'd0,decoded_immediate};
+                            stack_type[push_index] <= INTEGER; sp <= sp + 4'd1;
+                        end
+                        LOAD_CONST: begin
+                            stack[push_index] <= constant_line;
                             stack_type[push_index] <= INTEGER; sp <= sp + 4'd1;
                         end
                         LOAD_FAST, LOAD_FAST_BORROW: begin

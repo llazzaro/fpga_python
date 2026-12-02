@@ -21,7 +21,7 @@ module fpga_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
     wire unused_bundle;
     // The custom-operand core has no constant table: UPLOAD_CONSTANTS stays
     // an unknown command on this top, so these loader outputs go nowhere.
-    wire unused_constant_we;
+    wire unused_constant_we, unused_constants_valid, unused_constant_map_clear;
     wire [7:0] unused_constant_addr;
     wire [31:0] unused_constant_value;
     serial_loader #(.FRAME_TIMEOUT_CYCLES(FRAME_TIMEOUT_CYCLES)) loader(
@@ -35,6 +35,8 @@ module fpga_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         .constant_load_we(unused_constant_we),
         .constant_load_addr(unused_constant_addr),
         .constant_load_value(unused_constant_value),
+        .constants_valid(unused_constants_valid),
+        .constant_map_clear(unused_constant_map_clear),
         .instruction_count(instruction_count),.cycle_count(cycle_count),
         .out_valid(out_valid),.out_data(out_data),.out_ready(out_ready),.image_valid(image_valid));
     fpga_vm core(

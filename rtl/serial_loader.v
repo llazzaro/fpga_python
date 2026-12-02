@@ -18,6 +18,12 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
     output wire constant_load_we,
     output wire [7:0] constant_load_addr,
     output wire [31:0] constant_load_value,
+    // Published-constant state for the core: constants_valid marks a fully
+    // validated UPLOAD_CONSTANTS; constant_map_clear pulses for one cycle when
+    // an idle one is recognized, so the core drops stale extent bits before
+    // any new record is staged (issue #157/#79 ownership).
+    output reg constants_valid,
+    output wire constant_map_clear,
     input wire vm_busy, vm_done,
     input wire [3:0] vm_status,
     input wire [31:0] instruction_count, cycle_count,
@@ -69,7 +75,6 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
     reg [3:0]  constant_byte_pos;
     reg [7:0]  constant_stage_count;
     reg [255:0] constant_index_seen;
-    reg constants_valid;
     wire [7:0] decoded = escaped ? (rx_data ^ 8'h20) : rx_data;
 
     reg [7:0] packet [0:63];
@@ -122,7 +127,9 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
         {4'd0,rx_count} < 16'd6 + payload_length && constant_upload_active &&
         constant_byte_pos == 4'd8 && constant_index_accum[31:8] == 24'd0;
     assign constant_load_addr = constant_index_accum[7:0];
-    // Value fields are little-endian: after three bytes the register holds
+    // One-cycle recognition pulse: drops the core's per-extent validity bits
+    // before the newly recognized frame can stage any record.
+    assign constant_map_clear = constant_seen;    // Value fields are little-endian: after three bytes the register holds
     // them ordered, so the final (most significant) byte completes the value
     // combinationally here.
     assign constant_load_value = {decoded,constant_value_accum};

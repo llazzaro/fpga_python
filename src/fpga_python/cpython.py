@@ -12,7 +12,10 @@ import struct
 import sys
 import types
 
-from .bytecode import INT_MIN, INT_MAX
+from .bytecode import INT_MAX, INT_MIN
+from .constants import (
+    ConstantEnvelope, ConstantRecord, KIND_INT32, MAX_CONSTANTS,
+)
 
 PYTHON_VERSION = (3, 14, 4)
 VERSION_WORD = 0x030E04
@@ -20,7 +23,7 @@ HEADER = struct.Struct("<4sII")
 from ._cpython_instructions import (
     MAX_CODE_BYTES, RESUME, LOAD_FAST, LOAD_FAST_BORROW, LOAD_PAIR,
     LOAD_PAIR_OWNED, BINARY_OP, RETURN_VALUE, NOP, LOAD_GLOBAL, CALL,
-    UNARY_NEGATIVE, LOAD_SMALL_INT, COPY, SWAP, STORE_FAST,
+    UNARY_NEGATIVE, LOAD_SMALL_INT, LOAD_CONST, COPY, SWAP, STORE_FAST,
     STORE_FAST_LOAD_FAST, STORE_FAST_STORE_FAST, validate_code,
 )
 
@@ -43,9 +46,9 @@ def integer_argument(value):
 class CPythonImage:
     code: bytes
 
-    def validate(self, globals_map=None, function_count=0, stack_limit=4):
+    def validate(self, globals_map=None, function_count=0, stack_limit=4, constants=None):
         require_version()
-        validate_code(self.code, globals_map, function_count, stack_limit)
+        validate_code(self.code, globals_map, function_count, stack_limit, constants)
 
     def to_bytes(self):
         self.validate()
@@ -89,8 +92,42 @@ def compile_function(source, name="add", filename="<source>"):
         return compile_module(source, name, filename)
     _validate_signature(code)
     image = CPythonImage(code.co_code)
-    image.validate()
+    # The compiler's own co_consts travel separately (function_constants);
+    # validating against them here rejects unsupported constant kinds and
+    # indexes before any image byte is produced.
+    image.validate(constants=code.co_consts)
     return image
+
+
+def function_constants(code):
+    """Envelope holding exactly the int32 constants this function references.
+
+    LOAD_CONST's operand indexes the pinned CPython 3.14.4 co_consts tuple, so
+    each record keeps its co_consts position as the device extent. Only the
+    referenced constants travel; unreferenced compiler artifacts (including the
+    non-int32 intermediates CPython may keep) are skipped. Every referenced
+    constant must be a signed 32-bit int: None/bool/float/string/aggregate
+    constants are rejected, never silently enabled.
+    """
+    require_version()
+    records = {}
+    for instruction in dis.get_instructions(code):
+        if instruction.opcode != LOAD_CONST:
+            continue
+        index = instruction.arg
+        if index is None or not 0 <= index < MAX_CONSTANTS:
+            raise ValueError("LOAD_CONST index exceeds the device constant table")
+        if index >= len(code.co_consts):
+            raise ValueError("LOAD_CONST index is out of range")
+        value = code.co_consts[index]
+        if type(value) is not int or not INT_MIN <= value <= INT_MAX:
+            raise ValueError(
+                f"LOAD_CONST at co_consts index {index} requires a signed-int32 "
+                f"constant, not {type(value).__name__}")
+        records[index] = value
+    return ConstantEnvelope(tuple(
+        ConstantRecord(index, KIND_INT32, value)
+        for index, value in sorted(records.items())))
 
 
 def _validate_signature(code):
@@ -121,7 +158,10 @@ class CPythonBundle:
         for function, mapping in zip(self.functions, self.globals_maps):
             if len(mapping) != 4 or any(v != 255 and not 0 <= v < count for v in mapping):
                 raise ValueError("invalid global function map")
-            function.validate(mapping, count, 8)
+            # One device constant table is shared by every bundle member, so
+            # per-function co_consts extents would collide; LOAD_CONST stays
+            # single-image until per-function tables exist.
+            function.validate(mapping, count, 8, False)
 
     def to_bytes(self):
         self.validate()

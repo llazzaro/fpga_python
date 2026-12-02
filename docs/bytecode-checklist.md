@@ -133,7 +133,15 @@ and differential tests against CPython, not just a decoder case.
 - [ ] `LIST_EXTEND` (79) — [implementation issue #76](https://github.com/llazzaro/fpga_python/issues/76).
 - [ ] `LOAD_ATTR` (80) — [implementation issue #77](https://github.com/llazzaro/fpga_python/issues/77).
 - [ ] `LOAD_COMMON_CONSTANT` (81) — [implementation issue #78](https://github.com/llazzaro/fpga_python/issues/78).
-- [ ] `LOAD_CONST` (82) — [implementation issue #79](https://github.com/llazzaro/fpga_python/issues/79).
+- [x] `LOAD_CONST` (82) — **Partial:** pushes a signed-int32 constant from the
+  device table (uploaded transactionally as `UPLOAD_CONSTANTS`, issue #157);
+  the operand is a plain co_consts index with zero inline cache units. Only
+  int32 constants are admitted: None/bool/float/string/aggregate constants
+  are rejected on the host, and an unpublished table, a missing extent, or a
+  stale entry from a shorter replacement faults as `INVALID_ADDRESS` on the
+  device, never serving a wrong value silently. CF14 bundles share one device
+  table, so LOAD_CONST stays single-image until per-function tables exist.
+  First milestone of issue #79; other constant kinds stay excluded.
 - [ ] `LOAD_DEREF` (83) — [implementation issue #80](https://github.com/llazzaro/fpga_python/issues/80).
 - [x] `LOAD_FAST` (84) — Partial: loads signed 32-bit arguments from local slots 0 or 1.
 - [ ] `LOAD_FAST_AND_CLEAR` (85) — [implementation issue #81](https://github.com/llazzaro/fpga_python/issues/81).
@@ -461,13 +469,14 @@ core's 256-entry constant table while the frame streams in, but the published
 bit is cleared on recognition and set only after the whole envelope validates,
 so partial, corrupt, timed-out, or rejected uploads never publish. RESET and
 hardware reset invalidate the table; a shorter replacement republishes with
-its own extents, leaving stale entries beyond the new extent that nothing can
-observe yet. A busy device rejects the command without staging or invalidating,
-and the runnable image is unaffected by any constants rejection. The
-custom-operand (non-CP14) bitstream keeps command 05 unknown. `LOAD_CONST`
-execution, heap constants, arbitrary-precision integers, a device-observable
-record count, and an object-return UART format remain excluded; no opcode
-reads the table in this task (see issues #156 and #157).
+its own extents, and the core's per-extent validity bits (dropped on
+recognition and reset) keep stale entries unreadable. A busy device rejects
+the command without staging or invalidating, and the runnable image is
+unaffected by any constants rejection. The custom-operand (non-CP14)
+bitstream keeps command 05 unknown. `LOAD_CONST` (82) now executes against
+this table for signed-int32 constants (issue #79's first milestone); heap
+constants, arbitrary-precision integers, a device-observable record count,
+and an object-return UART format remain excluded (see issues #156 and #157).
 
 The native core tracks initialized/unbound state for the two argument locals
 with per-frame initialized bits (`local_init`). Both slots are marked

@@ -12,7 +12,7 @@ module cpython_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
 );
     wire vm_reset, vm_start, load_we, out_valid, out_ready;
     wire bundle_image;
-    wire constant_load_we;
+    wire constant_load_we, constants_valid, constant_map_clear;
     wire [7:0] load_addr, constant_load_addr;
     wire [31:0] load_opcode, load_operand, instruction_budget, arg0, arg1;
     wire [31:0] instruction_count, cycle_count;
@@ -28,6 +28,7 @@ module cpython_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         .vm_bundle(bundle_image),
         .constant_load_we(constant_load_we),.constant_load_addr(constant_load_addr),
         .constant_load_value(constant_load_value),
+        .constants_valid(constants_valid),.constant_map_clear(constant_map_clear),
         .vm_busy(busy),.vm_done(done),.vm_status(status),
         .instruction_count(instruction_count),.cycle_count(cycle_count),
         .out_valid(out_valid),.out_data(out_data),.out_ready(out_ready),.image_valid(image_valid));
@@ -38,6 +39,7 @@ module cpython_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         .bundle_image(bundle_image),
         .constant_load_we(constant_load_we),.constant_load_addr(constant_load_addr),
         .constant_load_value(constant_load_value),
+        .constants_valid(constants_valid),.constant_map_clear(constant_map_clear),
         .out_ready(out_ready),.out_valid(out_valid),.out_data(out_data),
         .busy(busy),.done(done),.status(status),.instruction_count(instruction_count),
         .cycle_count(cycle_count),.pc(unused_pc));

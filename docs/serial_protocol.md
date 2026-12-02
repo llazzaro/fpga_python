@@ -91,13 +91,16 @@ observable: a partial, corrupt (bad CRC), timed-out, or rejected upload leaves
 the constant table unpublished. Only a complete, fully valid envelope sets the
 published bit again; the reply then reports OK. A shorter replacement
 publishes its own records; entries beyond the new extent keep stale values
-that only a future LOAD_CONST can observe, because no opcode reads the table
-in version 1 of this command. RESET and hardware reset clear the published bit
-like they clear the image. A busy receiver rejects UPLOAD_CONSTANTS with BUSY
-without staging anything or invalidating the published table. Rejections use
-INVALID_CONSTANTS (`0A`) and never disturb the runnable image: RUN keeps
-working after any rejected constants upload. On the custom-operand (non-CP14)
-bitstream this command stays unknown and returns BAD_COMMAND.
+that `LOAD_CONST` (82) cannot read, because the core drops its per-extent
+validity bits on recognition and on RESET. RESET and hardware reset clear the
+published bit like they clear the image. A busy receiver rejects
+UPLOAD_CONSTANTS with BUSY without staging anything or invalidating the
+published table. Rejections use INVALID_CONSTANTS (`0A`) and never disturb
+the runnable image: RUN keeps working after any rejected constants upload.
+On the custom-operand (non-CP14) bitstream this command stays unknown and
+returns BAD_COMMAND. Executing `LOAD_CONST` against a missing or dropped
+extent faults the run with the VM's INVALID_ADDRESS status; it never serves
+a stale or unpublished value.
 
 ## Replies and events
 

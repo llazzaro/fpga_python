@@ -3,6 +3,8 @@
 from dataclasses import dataclass, field
 import dis
 
+from .bytecode import INT_MAX, INT_MIN
+
 
 MAX_CODE_BYTES = 256
 RESUME, LOAD_FAST, LOAD_FAST_BORROW = 128, 84, 86
@@ -12,6 +14,7 @@ CALL_INTRINSIC_1 = 53
 CALL_INTRINSIC_2 = 54
 UNARY_NEGATIVE = 41
 LOAD_SMALL_INT = 94
+LOAD_CONST = 82
 COPY, SWAP = 59, 117
 STORE_FAST, STORE_FAST_LOAD_FAST, STORE_FAST_STORE_FAST = 112, 113, 114
 
@@ -35,6 +38,13 @@ class _Validation:
     globals_map: object
     function_count: int
     stack_limit: int
+    # Constant-operand context for LOAD_CONST, in three modes:
+    #   None    -- no constants are known here; the extent is unchecked and the
+    #               device faults at execution if it was never uploaded;
+    #   False   -- constants are unsupported in this context (CF14 bundles
+    #               share one device table across functions);
+    #   tuple   -- the function's co_consts; every LOAD_CONST index is checked.
+    constants: object = None
     pc: int = 0
     stack: list = field(default_factory=list)
 
@@ -47,6 +57,24 @@ def _resume(state, opcode, arg):
 
 
 def _small_int(state, opcode, arg):
+    state.stack.append(TAG_INT)
+    return 2
+
+
+def _const(state, opcode, arg):
+    # In pinned CPython 3.14.4 the operand is a plain co_consts index and the
+    # opcode owns zero inline cache units, so every one-byte index fits the
+    # device's 256-entry table. Only signed-int32 constants are admitted;
+    # None/bool/float/string/aggregate constants stay unsupported.
+    if state.constants is False:
+        raise ValueError('CF14 bundles share one device constant table; '
+                         'LOAD_CONST is supported for single-function images only')
+    if state.constants is not None:
+        if arg >= len(state.constants):
+            raise ValueError('LOAD_CONST index is out of range')
+        value = state.constants[arg]
+        if type(value) is not int or not INT_MIN <= value <= INT_MAX:
+            raise ValueError('LOAD_CONST requires a signed-int32 constant')
     state.stack.append(TAG_INT)
     return 2
 
@@ -199,6 +227,7 @@ def _unsupported(state, opcode):
 _VALIDATORS = {
     RESUME: _resume,
     LOAD_SMALL_INT: _small_int,
+    LOAD_CONST: _const,
     LOAD_FAST: _local,
     LOAD_FAST_BORROW: _local,
     LOAD_PAIR: _pair,
@@ -219,10 +248,10 @@ _VALIDATORS = {
 }
 
 
-def validate_code(code, globals_map=None, function_count=0, stack_limit=4):
+def validate_code(code, globals_map=None, function_count=0, stack_limit=4, constants=None):
     if not 2 <= len(code) <= MAX_CODE_BYTES or len(code) % 2:
         raise ValueError("CPython code must contain 1 to 128 two-byte code units")
-    state = _Validation(code, globals_map, function_count, stack_limit)
+    state = _Validation(code, globals_map, function_count, stack_limit, constants)
     while state.pc < len(code):
         opcode, arg = code[state.pc:state.pc+2]
         handler = _VALIDATORS.get(opcode)
