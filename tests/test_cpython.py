@@ -14,12 +14,18 @@ import unittest
 from unittest.mock import patch
 
 from fpga_python.cli import main
+from fpga_python.constants import (
+    ConstantEnvelope, ConstantRecord, INT_MAX, INT_MIN, KIND_INT32,
+)
 from fpga_python.cpython import (CPythonImage, CPythonBundle, compile_function,
                                  compile_module, load_image, integer_argument, VERSION_WORD)
 from fpga_python._cpython_instructions import (
     BINARY_OP, COPY, SWAP, TAG_BOOL, TAG_INT, TAG_NONE, _binary, _stack, _Validation,
 )
-from fpga_python.transport import Decoder, Frame, encode_frame, RESET, UPLOAD, RUN, REPLY, OUTPUT, DONE
+from fpga_python.transport import (
+    Decoder, Frame, encode_frame, ProtocolError, RESET, UPLOAD, UPLOAD_CONSTANTS,
+    RUN, GET_STATUS, REPLY, OUTPUT, DONE,
+)
 from sim.run_system import run_actions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -412,6 +418,38 @@ class NativeImageExportTests(unittest.TestCase):
             with self.assertRaises(ValueError):session.call(a,b)
         self.assertEqual(len(port.commands),before)
 
+    def test_constant_envelope_upload_validates_before_the_wire(self):
+        from fpga_python.transport import CPythonSession
+        from tests.test_transport import FakePort
+        port=FakePort()
+        session=CPythonSession(port)
+        # The concrete example from issue #157: -1, 256 and the signed 32-bit
+        # bounds travel in one UPLOAD_CONSTANTS payload, byte-for-byte the
+        # #156 envelope serialization.
+        envelope=ConstantEnvelope((ConstantRecord(0,KIND_INT32,-1),
+                                   ConstantRecord(1,KIND_INT32,256),
+                                   ConstantRecord(2,KIND_INT32,INT_MIN),
+                                   ConstantRecord(3,KIND_INT32,INT_MAX)))
+        session.upload_constants(envelope)
+        self.assertEqual(port.commands[-1].kind,UPLOAD_CONSTANTS)
+        self.assertEqual(port.commands[-1].payload,envelope.to_bytes())
+        # Nothing invalid or oversized ever reaches the port: bad kinds,
+        # out-of-range or duplicate extents, and envelopes that cannot fit one
+        # frame are refused host-side.
+        before=len(port.commands)
+        invalid=(ConstantEnvelope((ConstantRecord(0,7,-1),)),
+                 ConstantEnvelope((ConstantRecord(256,KIND_INT32,0),)),
+                 ConstantEnvelope((ConstantRecord(0,KIND_INT32,0),
+                                   ConstantRecord(0,KIND_INT32,1))),
+                 ConstantEnvelope((ConstantRecord(0,KIND_INT32,INT_MIN-1),)),
+                 ConstantEnvelope(tuple(ConstantRecord(i,KIND_INT32,i)
+                                        for i in range(228))))
+        for bad in invalid:
+            with self.assertRaises(ValueError):session.upload_constants(bad)
+        with self.assertRaises(ValueError):
+            session.upload_constants((ConstantRecord(0,KIND_INT32,0),))
+        self.assertEqual(len(port.commands),before)
+
 
 
 @unittest.skipUnless(shutil.which('verilator'), 'requires Verilator')
@@ -612,6 +650,157 @@ class NativeConstantSystemTests(NativeSystemCase):
                                            (7, [], 1, 4), (8, [42], 0, 5)):
             outputs, done = self.completion(frames, seq)
             self.assertEqual((outputs, done[:2]), (values, (status, count)))
+
+
+
+class NativeConstantTableSystemTests(NativeSystemCase):
+    """Issue #157: transactional signed-int32 constant table loading on device."""
+
+    @staticmethod
+    def envelope_bytes(records):
+        return ConstantEnvelope(
+            tuple(ConstantRecord(index, KIND_INT32, value) for index, value in records)
+        ).to_bytes()
+
+    def snapshot(self, frames, sequence):
+        # NativeSystemCase.reply asserts but does not return the payload.
+        replies = [f for f in frames if f.kind == REPLY and f.sequence == sequence]
+        self.assertEqual(len(replies), 1, (sequence, frames))
+        return struct.unpack('<BBBBIQQ', replies[0].payload[2:])
+
+    def flags(self, frames, sequence):
+        return self.snapshot(frames, sequence)[1]
+
+    def test_int32_constant_table_upload_publishes_with_unchanged_code(self):
+        # The concrete example: constants -1, 256, INT_MIN and INT_MAX with
+        # unchanged code bytes. -1 and 256 are pinned from the CPython 3.14.4
+        # compiler's own co_consts; the bounds come from the #156 envelope.
+        values = []
+        for source in ('def f(): return -1', 'def f(): return 256'):
+            namespace = {}; exec(source, namespace)
+            values.append(namespace['f'].__code__.co_consts[-1])
+        values += [INT_MIN, INT_MAX]
+        self.assertEqual(values, [-1, 256, -2147483648, 2147483647])
+        namespace = {}; exec(SOURCE, namespace)
+        payload = self.envelope_bytes(list(enumerate(values)))
+        actions = self.command(UPLOAD, 1, compile_function(SOURCE).to_bytes())
+        actions += self.command(RUN, 2, struct.pack('<Iii', 100, 20, 22))
+        actions += self.command(UPLOAD_CONSTANTS, 3, payload)
+        actions += self.command(RUN, 4, struct.pack('<Iii', 100, 20, 22))
+        actions += self.command(GET_STATUS, 5)
+        frames, result = self.simulate(actions)
+        self.assertEqual(self.completion(frames, 2)[0], [namespace['add'](20, 22)])
+        self.reply(frames, 3, UPLOAD_CONSTANTS)
+        # The constants ride beside the image: same co_code, same result.
+        self.assertEqual(self.completion(frames, 4)[0], [namespace['add'](20, 22)])
+        self.assertEqual(self.flags(frames, 5), 3)
+        self.assertEqual(result['image_valid'], 1)
+
+    def test_rejected_constant_envelopes_invalidate_and_isolate_code(self):
+        good = self.envelope_bytes([(0, -1), (1, 256)])
+        cases = [
+            # bad magic, bad version, truncated header
+            struct.pack('<4sII', b'XXXX', 1, 1) + struct.pack('<IBi', 0, 0, -1),
+            struct.pack('<4sII', b'CPCT', 2, 1) + struct.pack('<IBi', 0, 0, -1),
+            b'CPCT' + struct.pack('<I', 1),
+            # count/length mismatch: claims two records, carries one
+            struct.pack('<4sII', b'CPCT', 1, 2) + struct.pack('<IBi', 0, 0, -1),
+            # extra trailing record bytes beyond the declared count
+            struct.pack('<4sII', b'CPCT', 1, 1) + struct.pack('<IBi', 0, 0, -1) * 2,
+            # extent at and beyond MAX_CONSTANTS
+            struct.pack('<4sII', b'CPCT', 1, 1) + struct.pack('<IBi', 256, 0, -1),
+            struct.pack('<4sII', b'CPCT', 1, 1) + struct.pack('<IBi', 0xFFFFFFFF, 0, -1),
+            # duplicate extent
+            struct.pack('<4sII', b'CPCT', 1, 2) + struct.pack('<IBi', 0, 0, -1) * 2,
+            # unsupported kind
+            struct.pack('<4sII', b'CPCT', 1, 1) + struct.pack('<IBi', 0, 1, -1),
+            # declared count beyond device capacity
+            struct.pack('<4sII', b'CPCT', 1, 0xFFFFFFFF),
+        ]
+        actions = self.command(UPLOAD, 1, compile_function(SOURCE).to_bytes())
+        actions += self.command(UPLOAD_CONSTANTS, 2, good)
+        actions += self.command(GET_STATUS, 3)
+        seq = 4
+        for payload in cases:
+            actions += self.command(UPLOAD_CONSTANTS, seq, payload)
+            actions += self.command(GET_STATUS, seq + 1)
+            seq += 2
+        # A corrupt frame fails checksum before the envelope is judged.
+        corrupt = bytearray(encode_frame(Frame(UPLOAD_CONSTANTS, seq, good)))
+        corrupt[7] ^= 1
+        actions += [('send', bytes(corrupt)), ('wait', 2000)]
+        # An incomplete frame times out mid-envelope.
+        actions += [('send', encode_frame(Frame(UPLOAD_CONSTANTS, seq + 1, good))[:20]),
+                    ('wait', 3000)]
+        seq += 2
+        # Rejections never touch the runnable image: the code still executes.
+        actions += self.command(RUN, seq, struct.pack('<Iii', 100, 20, 22))
+        frames, result = self.simulate(actions)
+        self.reply(frames, 2, UPLOAD_CONSTANTS)
+        self.assertEqual(self.flags(frames, 3), 3)
+        for index in range(len(cases)):
+            self.reply(frames, 4 + index * 2, UPLOAD_CONSTANTS, 10)
+            # Recognition invalidates the previous table even when the frame
+            # is rejected; the image bit is untouched.
+            self.assertEqual(self.flags(frames, 5 + index * 2), 1)
+        self.reply(frames, seq - 2, UPLOAD_CONSTANTS, 5)
+        self.reply(frames, seq - 1, UPLOAD_CONSTANTS, 9)
+        self.assertEqual(self.completion(frames, seq)[0], [42])
+        self.assertEqual(result['image_valid'], 1)
+
+    def test_single_frame_capacity_boundary(self):
+        # 227 records (2055 payload bytes) is the largest envelope one frame
+        # can carry; the transport refuses to frame anything larger.
+        full = self.envelope_bytes([(i, i - 113) for i in range(227)])
+        self.assertEqual(len(full), 12 + 227 * 9)
+        with self.assertRaises(ProtocolError):
+            encode_frame(Frame(UPLOAD_CONSTANTS, 2,
+                               self.envelope_bytes([(i, 0) for i in range(228)])))
+        actions = self.command(UPLOAD_CONSTANTS, 1, full)
+        actions += self.command(GET_STATUS, 2)
+        frames, _ = self.simulate(actions)
+        self.reply(frames, 1, UPLOAD_CONSTANTS)
+        self.assertEqual(self.flags(frames, 2), 2)
+
+    def test_reset_clears_and_shorter_replacement_republishes(self):
+        first = self.envelope_bytes(list(enumerate([-1, 256, INT_MIN, INT_MAX])))
+        second = self.envelope_bytes([(0, 7), (1, 9)])
+        actions = self.command(UPLOAD_CONSTANTS, 1, first)
+        actions += self.command(GET_STATUS, 2)
+        actions += self.command(RESET, 3)
+        actions += self.command(GET_STATUS, 4)
+        actions += self.command(UPLOAD_CONSTANTS, 5, second)
+        actions += self.command(GET_STATUS, 6)
+        frames, _ = self.simulate(actions)
+        self.reply(frames, 1, UPLOAD_CONSTANTS)
+        self.assertEqual(self.flags(frames, 2), 2)
+        self.reply(frames, 3, RESET)
+        self.assertEqual(self.flags(frames, 4), 0)
+        self.reply(frames, 5, UPLOAD_CONSTANTS)
+        self.assertEqual(self.flags(frames, 6), 2)
+
+    def test_constant_upload_during_run_is_busy_without_invalidating(self):
+        # One multiply plus a NOP slide keep the core busy for hundreds of
+        # cycles while the constants header is recognized; like UPLOAD, a busy
+        # UPLOAD_CONSTANTS is rejected and leaves the published table alone.
+        code = (bytes([128, 0]) + bytes([86, 0, 86, 1, 44, 5]) + bytes(10)
+                + bytes([27, 0]) * 111 + bytes([86, 0, 44, 0]) + bytes(10)
+                + bytes([35, 0]))
+        self.assertEqual(len(code), 256)
+        actions = self.command(UPLOAD, 1, CPythonImage(code).to_bytes())
+        actions += self.command(UPLOAD_CONSTANTS, 2, self.envelope_bytes([(0, -1), (1, 256)]))
+        actions += [('send', encode_frame(Frame(RUN, 3, struct.pack('<Iii', 500, 20, 22)))),
+                    ('wait', 100)]
+        actions += [('send', encode_frame(Frame(UPLOAD_CONSTANTS, 4, self.envelope_bytes([(2, 7)])))),
+                    ('wait', 100)]
+        actions += [('send', encode_frame(Frame(GET_STATUS, 5))), ('wait', 1500)]
+        frames, _ = self.simulate(actions)
+        self.reply(frames, 2, UPLOAD_CONSTANTS)
+        self.reply(frames, 4, UPLOAD_CONSTANTS, 6)
+        state = self.snapshot(frames, 5)
+        self.assertEqual(state[0], 2)  # RUNNING
+        self.assertEqual(state[1], 3)  # image and constants both still valid
+        self.assertEqual(self.completion(frames, 3)[0], [460])
 
 
 
@@ -1300,11 +1489,13 @@ class NativeStackBoardTests(NativeBoardCase):
 module stack_fault_test;
 reg clk=0,reset=1,start=0,load_we=0;
 reg [31:0] load_opcode=0,load_operand=0;
+reg constant_load_we=0;reg [7:0] constant_load_addr=0;reg [31:0] constant_load_value=0;
 wire out_valid,busy,done;wire signed [31:0] out_data;
 wire [3:0] status;wire [31:0] instructions,cycles;wire [8:0] pc;
 always #5 clk=~clk;
 cpython_vm dut(clk,reset,start,load_we,8'd0,load_opcode,load_operand,
- 9'd8,32'd100,1'b0,32'd8,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc);
+ 9'd8,32'd100,1'b0,32'd8,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc,
+ constant_load_we,constant_load_addr,constant_load_value);
 initial begin
  repeat(3) @(negedge clk);
  CHECKS
@@ -1358,11 +1549,13 @@ endmodule
 module copy_swap_tag_test;
 reg clk=0,reset=1,start=0,load_we=0;
 reg [31:0] load_opcode=0,load_operand=0;
+reg constant_load_we=0;reg [7:0] constant_load_addr=0;reg [31:0] constant_load_value=0;
 wire out_valid,busy,done;wire signed [31:0] out_data;
 wire [3:0] status;wire [31:0] instructions,cycles;wire [8:0] pc;
 always #5 clk=~clk;
 cpython_vm dut(clk,reset,start,load_we,8'd0,load_opcode,load_operand,
- 9'd8,32'd100,1'b0,32'd3,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc);
+ 9'd8,32'd100,1'b0,32'd3,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc,
+ constant_load_we,constant_load_addr,constant_load_value);
 initial begin
  repeat(3) @(negedge clk);
  CHECKS
@@ -1417,11 +1610,13 @@ class NativeLocalBoardTests(NativeBoardCase):
 module store_fault_test;
 reg clk=0, reset=1, start=0, load_we=0;
 reg [31:0] load_opcode=0,load_operand=0;
+reg constant_load_we=0;reg [7:0] constant_load_addr=0;reg [31:0] constant_load_value=0;
 wire out_valid,busy,done;wire signed [31:0] out_data;
 wire [3:0] status;wire [31:0] instructions,cycles;wire [8:0] pc;
 always #5 clk=~clk;
 cpython_vm dut(clk,reset,start,load_we,8'd0,load_opcode,load_operand,
- 9'd8,32'd100,1'b0,32'd8,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc);
+ 9'd8,32'd100,1'b0,32'd8,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc,
+ constant_load_we,constant_load_addr,constant_load_value);
 initial begin
  repeat(3) @(negedge clk);
  CHECKS
@@ -1474,11 +1669,13 @@ endmodule
 module local_init_test;
 reg clk=0, reset=1, start=0, load_we=0;
 reg [31:0] load_opcode=0,load_operand=0;
+reg constant_load_we=0;reg [7:0] constant_load_addr=0;reg [31:0] constant_load_value=0;
 wire out_valid,busy,done;wire signed [31:0] out_data;
 wire [3:0] status;wire [31:0] instructions,cycles;wire [8:0] pc;
 always #5 clk=~clk;
 cpython_vm dut(clk,reset,start,load_we,8'd0,load_opcode,load_operand,
- 9'd8,32'd100,1'b0,32'd8,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc);
+ 9'd8,32'd100,1'b0,32'd8,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc,
+ constant_load_we,constant_load_addr,constant_load_value);
 initial begin
  repeat(3) @(negedge clk);
  CHECKS
@@ -1523,6 +1720,7 @@ module multiply_reset_test;
 reg clk=0, reset=1, start=0, load_we=0, out_ready=0;
 reg [7:0] load_addr=0;
 reg [31:0] load_opcode=0, load_operand=0;
+reg constant_load_we=0; reg [7:0] constant_load_addr=0; reg [31:0] constant_load_value=0;
 reg signed [31:0] arg0=0, arg1=0;
 wire out_valid, busy, done;
 wire signed [31:0] out_data;
@@ -1533,7 +1731,8 @@ integer delay_index;
 always #5 clk=~clk;
 cpython_vm dut(clk,reset,start,load_we,load_addr,load_opcode,load_operand,
                9'd18,32'd4,1'b0,arg0,arg1,out_ready,out_valid,out_data,
-               busy,done,status,instruction_count,cycle_count,pc);
+               busy,done,status,instruction_count,cycle_count,pc,
+               constant_load_we,constant_load_addr,constant_load_value);
 task write_line;
  input [7:0] address; input [31:0] low, high;
  begin
@@ -1639,6 +1838,37 @@ class NativeCallBoardTests(NativeBoardCase):
 
 
 
+@unittest.skipUnless(shutil.which('iverilog') and shutil.which('vvp'), 'requires Icarus Verilog')
+class NativeConstantTableBoardTests(unittest.TestCase):
+    def test_table_values_rejection_reset_and_replacement_in_the_service(self):
+        # Service-level bench on cpython_system: framed command bytes in,
+        # reply bytes out, and the committed device table entries checked
+        # directly. Pins the concrete example values and the ownership rule
+        # that a shorter replacement leaves entries beyond its extent alone.
+        first=ConstantEnvelope((ConstantRecord(0,KIND_INT32,-1),
+                                ConstantRecord(1,KIND_INT32,256),
+                                ConstantRecord(2,KIND_INT32,INT_MIN),
+                                ConstantRecord(3,KIND_INT32,INT_MAX)))
+        duplicate=(struct.pack('<4sII',b'CPCT',1,2)
+                   +struct.pack('<IBi',0,KIND_INT32,-1)*2)
+        second=ConstantEnvelope((ConstantRecord(0,KIND_INT32,7),
+                                 ConstantRecord(1,KIND_INT32,9))).to_bytes()
+        bench=_constant_table_bench(_constant_table_phases(first.to_bytes(),
+                                                           duplicate,second))
+        stdout=_run_service_bench(bench,'constant_table_test',
+                                  ['rtl/serial_loader.v','rtl/cpython_vm.v',
+                                   'rtl/cpython_system.v'])
+        decoder=Decoder();frames=decoder.feed(_uart_bytes(stdout))
+        self.assertEqual(decoder.errors,0)
+        self.assertEqual([(f.sequence,f.payload) for f in frames if f.kind==REPLY],
+                         [(1,bytes([UPLOAD_CONSTANTS,0])),
+                          (2,bytes([UPLOAD_CONSTANTS,10])),
+                          (3,bytes([RESET,0])),
+                          (4,bytes([UPLOAD_CONSTANTS,0]))])
+        self.assertFalse(any(f.kind in (OUTPUT,DONE) for f in frames))
+
+
+
 def _uart_stimulus(commands):
     stimulus = []
     for seq, (kind, payload) in enumerate(commands, 1):
@@ -1649,3 +1879,81 @@ def _uart_stimulus(commands):
 
 def _uart_bytes(stdout):
     return bytes(int(line.split()[1], 16) for line in stdout.splitlines() if line.startswith('BYTE '))
+
+
+def _run_service_bench(bench, top, sources):
+    """Compile and run one inline Verilog service bench; return its stdout."""
+    with tempfile.TemporaryDirectory() as directory:
+        testbench = Path(directory) / 'test.v'
+        testbench.write_text(bench)
+        executable = Path(directory) / 'sim'
+        subprocess.run(['iverilog', '-g2001', '-Wall', '-s', top,
+                        '-o', str(executable), str(testbench),
+                        *(str(ROOT / name) for name in sources)],
+                       capture_output=True, text=True, check=True)
+        return subprocess.run(['vvp', str(executable)], capture_output=True,
+                              text=True, check=True, timeout=60).stdout
+
+
+def _constant_table_bench(phases):
+    """Framed constant-table bench: each phase sends bytes then checks state."""
+    stimulus = []
+    for raw, check in phases:
+        stimulus.append('\n'.join(f"send_byte(8'h{byte:02x});" for byte in raw))
+        stimulus.append(check)
+        stimulus.append('  repeat(500) @(negedge clk);')
+    return '''
+`timescale 1ns/1ps
+module constant_table_test;
+ reg clk=0, reset=1;
+ reg [7:0] rx_data=0;
+ reg rx_valid=0, tx_ready=1;
+ wire [7:0] tx_data; wire tx_valid;
+ wire busy, done, image_valid; wire [3:0] status;
+ always #5 clk=~clk;
+ cpython_system #(.FRAME_TIMEOUT_CYCLES(64)) dut(
+  .clk(clk),.reset(reset),.rx_data(rx_data),.rx_valid(rx_valid),.rx_error(1'b0),
+  .tx_data(tx_data),.tx_valid(tx_valid),.tx_ready(tx_ready),
+  .busy(busy),.done(done),.status(status),.image_valid(image_valid));
+ always @(posedge clk) if (tx_valid && tx_ready) $display("BYTE %02x",tx_data);
+ task send_byte;
+  input [7:0] data;
+  begin
+   rx_data=data;rx_valid=1;@(negedge clk);
+   rx_valid=0;repeat(3) @(negedge clk);
+  end
+ endtask
+ initial begin
+  repeat(4) @(negedge clk);reset=0;
+STIMULUS
+  repeat(200) @(negedge clk);
+  $finish;
+ end
+ initial begin #5000000; $fatal(1,"constant table bench timed out"); end
+endmodule
+'''.replace('STIMULUS', '\n'.join(stimulus))
+
+
+def _constant_table_phases(first, duplicate, second):
+    """Four upload/reject/reset/replace phases with their in-bench checks."""
+    table_checks = '\n'.join(
+        f"  if(dut.core.constant_table[{index}]!==32'h{value & 0xffffffff:08x})"
+        f" $fatal(1,\"constant {index} mismatch\");"
+        for index, value in enumerate((-1, 256, INT_MIN, INT_MAX)))
+    def phase(raw, check):
+        return encode_frame(Frame(*raw)), check
+    return [
+        phase((UPLOAD_CONSTANTS, 1, first), f"""
+  if(dut.loader.constants_valid!==1'b1) $fatal(1,"first upload not published");
+{table_checks}"""),
+        phase((UPLOAD_CONSTANTS, 2, duplicate), """
+  if(dut.loader.constants_valid!==1'b0) $fatal(1,"rejected upload published");"""),
+        phase((RESET, 3), """
+  if(dut.loader.constants_valid!==1'b0) $fatal(1,"reset left table published");"""),
+        phase((UPLOAD_CONSTANTS, 4, second), f"""
+  if(dut.loader.constants_valid!==1'b1) $fatal(1,"replacement not published");
+  if(dut.core.constant_table[0]!==32'h{7:08x}) $fatal(1,"replacement entry 0 mismatch");
+  if(dut.core.constant_table[1]!==32'h{9:08x}) $fatal(1,"replacement entry 1 mismatch");
+  if(dut.core.constant_table[2]!==32'h{INT_MIN & 0xffffffff:08x})
+   $fatal(1,"entry beyond the shorter extent changed");"""),
+    ]

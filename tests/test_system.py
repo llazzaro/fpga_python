@@ -10,7 +10,8 @@ import zlib
 from fpga_python.bytecode import Status
 from fpga_python.compiler import compile_source
 from fpga_python.transport import (
-    Decoder, Frame, encode_frame, RESET, UPLOAD, RUN, GET_STATUS, REPLY, OUTPUT, DONE,
+    Decoder, Frame, encode_frame, RESET, UPLOAD, UPLOAD_CONSTANTS, RUN, GET_STATUS,
+    REPLY, OUTPUT, DONE,
 )
 from sim.run_system import run_actions
 
@@ -221,6 +222,19 @@ class SystemUploadTests(SystemCase):
         self.reply(frames, 4, GET_STATUS, 2)
         self.reply(frames, 5, RUN, 4)
         self.assertEqual(self.run_result(frames, 6)[0], [55])
+
+    def test_upload_constants_stays_unknown_on_the_custom_core(self):
+        # The custom-operand core has no constant table, so the native-only
+        # UPLOAD_CONSTANTS command remains BAD_COMMAND on this bitstream
+        # instead of being silently enabled.
+        image = compile_source("print(55)").to_bytes()
+        envelope = struct.pack("<4sII", b"CPCT", 1, 1) + struct.pack("<IBi", 0, 0, -1)
+        actions = self.command(UPLOAD, 1, image)
+        actions += self.command(UPLOAD_CONSTANTS, 2, envelope)
+        actions += self.command(RUN, 3, struct.pack("<I", 100))
+        frames, _ = self.simulate(actions)
+        self.reply(frames, 2, UPLOAD_CONSTANTS, 3)
+        self.assertEqual(self.run_result(frames, 3)[0], [55])
 
 
 

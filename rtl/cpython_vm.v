@@ -16,7 +16,10 @@ module cpython_vm (
     output reg busy, done,
     output reg [3:0] status,
     output reg [31:0] instruction_count, cycle_count,
-    output reg [8:0] pc
+    output reg [8:0] pc,
+    input wire constant_load_we,
+    input wire [7:0] constant_load_addr,
+    input wire [31:0] constant_load_value
 );
     localparam FETCH=3'd0, DECODE=3'd1, EXECUTE=3'd2, RETURN_WAIT=3'd3, MULTIPLY=3'd4;
     localparam HALTED=4'd0, OVERFLOW=4'd1, INVALID_OPCODE=4'd2,
@@ -36,6 +39,13 @@ module cpython_vm (
     // arithmetic rejects them. Any tag above NONE is invalid.
     localparam INTEGER=3'd0, FUNCTION=3'd1, NULL_VALUE=3'd2, NONE=3'd4;
     (* ram_style = "block" *) reg [63:0] code_memory [0:255];
+    // Signed int32 constant table, one entry per envelope record extent. The
+    // loader writes it while a validated UPLOAD_CONSTANTS frame streams in;
+    // no opcode reads it yet, so LOAD_CONST execution stays excluded (#157)
+    // and the publish bit (constants_valid) remains loader-owned.
+    /* verilator lint_off UNUSEDSIGNAL */
+    (* ram_style = "block" *) reg [31:0] constant_table [0:255];
+    /* verilator lint_on UNUSEDSIGNAL */
     reg [63:0] code_line;
     reg [7:0] opcode;
     reg [2:0] state;
@@ -137,6 +147,10 @@ module cpython_vm (
                 function_globals[directory_load_index] <= load_operand;
             end
         end
+        // Constant table commits: the loader only drives this port while the
+        // device is idle and the envelope records validate record by record.
+        if (constant_load_we && !busy && !reset && !start)
+            constant_table[constant_load_addr] <= constant_load_value;
         if (busy && state == FETCH && pc < length && instruction_count < budget) begin
             code_line <= code_memory[fetch_line_address];
             left_value <= stack[left_index]; right_value <= stack[top_index];

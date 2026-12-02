@@ -12,9 +12,11 @@ module cpython_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
 );
     wire vm_reset, vm_start, load_we, out_valid, out_ready;
     wire bundle_image;
-    wire [7:0] load_addr;
+    wire constant_load_we;
+    wire [7:0] load_addr, constant_load_addr;
     wire [31:0] load_opcode, load_operand, instruction_budget, arg0, arg1;
     wire [31:0] instruction_count, cycle_count;
+    wire [31:0] constant_load_value;
     wire [8:0] program_length, unused_pc;
     wire signed [31:0] out_data;
     serial_loader #(.FRAME_TIMEOUT_CYCLES(FRAME_TIMEOUT_CYCLES),.CPYTHON(1)) loader(
@@ -24,6 +26,8 @@ module cpython_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         .load_opcode(load_opcode),.load_operand(load_operand),.program_length(program_length),
         .instruction_budget(instruction_budget),.vm_arg0(arg0),.vm_arg1(arg1),
         .vm_bundle(bundle_image),
+        .constant_load_we(constant_load_we),.constant_load_addr(constant_load_addr),
+        .constant_load_value(constant_load_value),
         .vm_busy(busy),.vm_done(done),.vm_status(status),
         .instruction_count(instruction_count),.cycle_count(cycle_count),
         .out_valid(out_valid),.out_data(out_data),.out_ready(out_ready),.image_valid(image_valid));
@@ -32,6 +36,8 @@ module cpython_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         .load_opcode(load_opcode),.load_operand(load_operand),.program_length(program_length),
         .instruction_budget(instruction_budget),.arg0(arg0),.arg1(arg1),
         .bundle_image(bundle_image),
+        .constant_load_we(constant_load_we),.constant_load_addr(constant_load_addr),
+        .constant_load_value(constant_load_value),
         .out_ready(out_ready),.out_valid(out_valid),.out_data(out_data),
         .busy(busy),.done(done),.status(status),.instruction_count(instruction_count),
         .cycle_count(cycle_count),.pc(unused_pc));

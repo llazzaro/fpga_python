@@ -41,15 +41,17 @@ executes until the closing delimiter and all validation have succeeded.
 
 | Type | Name | Payload | Success behavior |
 | --- | --- | --- | --- |
-| `01` | RESET | empty | Abort execution; clear runnable image, output queue, runtime state and counters |
+| `01` | RESET | empty | Abort execution; clear runnable image, constant table, output queue, runtime state and counters |
 | `02` | UPLOAD | Complete image, described below | Commit a validated image, then acknowledge |
 | `03` | RUN | `<I` instruction budget | Reset VM runtime state, begin loaded program, acknowledge before events |
 | `04` | STATUS | empty | Return a consistent snapshot without changing execution |
+| `05` | UPLOAD_CONSTANTS | Complete typed-constant envelope, described below | Publish a fully validated constant table, then acknowledge |
 
 RUN accepts a zero budget, which completes with VM TIMEOUT before executing any
 instruction. Each accepted RUN starts from PC zero with empty stack and
 uninitialized variables; the loaded image is retained after completion. RESET
-instead removes the loaded image. UPLOAD and RUN during execution return BUSY.
+instead removes the loaded image and the published constant table. UPLOAD,
+UPLOAD_CONSTANTS, and RUN during execution return BUSY.
 RESET and STATUS remain available while running. The receiver must service RESET
 even if VM output is stalled; unsent events from the interrupted run are discarded.
 RESET is effective only after a correctly framed, checksummed command is received.
@@ -70,6 +72,33 @@ Writes alone must never make a partial image runnable. A busy receiver rejects
 UPLOAD without modifying the currently running image. Host tooling must wait for
 the successful UPLOAD acknowledgment before issuing RUN.
 
+## Constant tables (command 05)
+
+UPLOAD_CONSTANTS carries the versioned typed-constant envelope from issue
+#156 (`src/fpga_python/constants.py`): payload `<4sII` header (magic `CPCT`,
+version `1`, record count `0..256`), then that many `<IBi` records
+(index/extent, kind, signed int32 value). Only kind `KIND_INT32` (`0`) is supported; every other kind is
+rejected. One frame carries at most (2060-12)/9 = 227 records, so a larger
+table is refused host-side rather than silently truncated; no multi-frame
+splitting exists in version 1.
+
+The device validates each record as it arrives: the index must be below 256,
+the kind must be `KIND_INT32`, and no two records may claim the same extent.
+Validated records are written directly into the core's constant table while
+the frame streams in, but recognition of an idle UPLOAD_CONSTANTS header
+clears the published bit first, so no partially written table is ever
+observable: a partial, corrupt (bad CRC), timed-out, or rejected upload leaves
+the constant table unpublished. Only a complete, fully valid envelope sets the
+published bit again; the reply then reports OK. A shorter replacement
+publishes its own records; entries beyond the new extent keep stale values
+that only a future LOAD_CONST can observe, because no opcode reads the table
+in version 1 of this command. RESET and hardware reset clear the published bit
+like they clear the image. A busy receiver rejects UPLOAD_CONSTANTS with BUSY
+without staging anything or invalidating the published table. Rejections use
+INVALID_CONSTANTS (`0A`) and never disturb the runnable image: RUN keeps
+working after any rejected constants upload. On the custom-operand (non-CP14)
+bitstream this command stays unknown and returns BAD_COMMAND.
+
 ## Replies and events
 
 REPLY (`81`) uses the command's sequence number and payload `<BB`:
@@ -89,21 +118,25 @@ have no additional data. A host can discard any event belonging to an old sequen
 | NO_IMAGE | 7 | RUN without committed image |
 | INVALID_IMAGE | 8 | Invalid FPVM program |
 | TIMEOUT | 9 | Incomplete frame exceeded inter-byte timeout |
+| INVALID_CONSTANTS | `0A` | Invalid typed-constant envelope (magic, version, count, length, index, kind, or duplicate extent) |
 
 If corruption prevents reliable recovery of the command and sequence header, the
 receiver discards the frame without a reply; the host times out. An error reply
 is diagnostic and does not make corrupted header fields trustworthy.
 
 Successful STATUS adds `<BBBBIQQ`:
-state, image-valid flag, last VM status, reserved zero byte, loaded instruction
+state, flags byte, last VM status, reserved zero byte, loaded instruction
 count, last attempted instruction count, last core cycle count. State values are
-EMPTY=0, READY=1, RUNNING=2, DONE=3. Last VM status is `255` when no completed run
+EMPTY=0, READY=1, RUNNING=2, DONE=3. The flags byte carries bit 0: valid
+runnable image, bit 1: published constant table; all other bits are zero.
+Last VM status is `255` when no completed run
 exists. Loaded instruction count is zero when no valid image exists. Last counters
 are zero until completion and refer to the last completed run, not live execution;
 accepting RUN clears them. Counters are unsigned 64-bit on the wire. The current
 core zero-extends 32-bit counters; cycle counts wrap modulo 2**32. RESET clears
 them and last VM status. Successful UPLOAD puts the system in READY and clears
-last-run status/counters.
+last-run status/counters. A successful UPLOAD_CONSTANTS publishes the constant
+table without touching the image or last-run counters.
 
 OUTPUT (`82`) payload is `<i` (one signed integer). DONE (`83`) is `<BQQ`:
 VM status, attempted instruction count, core cycle count. Both carry the RUN
@@ -142,3 +175,8 @@ images, frame timeout and recovery, repeat uploads, budget zero, RESET during RU
 BUSY rejection, output backpressure, and STATUS snapshots. A rejected upload
 followed by RUN must return NO_IMAGE. Demonstrate both `55` and `15` through the
 same programmed FPGA configuration before closing hardware integration issue #11.
+For constant tables (issue #157), verify the signed int32 example constants
+(-1, 256, INT_MIN, INT_MAX) with unchanged code bytes, every INVALID_CONSTANTS
+rejection (bad magic/version/count/length, out-of-range or duplicate extents,
+unsupported kinds), the one-frame capacity boundary, RESET invalidation, shorter
+replacement, and that a busy or rejected upload never disturbs the runnable image.

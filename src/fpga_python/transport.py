@@ -13,6 +13,7 @@ VERSION = 1
 MAX_PAYLOAD = 2060
 MAX_BODY = MAX_PAYLOAD + 10
 RESET, UPLOAD, RUN, GET_STATUS = 1, 2, 3, 4
+UPLOAD_CONSTANTS = 5
 REPLY, OUTPUT, DONE = 0x81, 0x82, 0x83
 HEADER = struct.Struct("<BBHH")
 
@@ -196,6 +197,26 @@ class CPythonSession(Session):
         from .cpython import load_image
         load_image(image)
         self.command(UPLOAD, image)
+
+    def upload_constants(self, envelope) -> bytes:
+        """Load a signed-int32 typed-constant envelope transactionally on device.
+
+        The envelope validates on the host before any byte is written to the
+        port. One frame carries at most (MAX_PAYLOAD - 12) // 9 records; larger
+        tables need splitting, which version 1 does not define, so they are
+        rejected here instead of silently truncated on the wire.
+        """
+        from .constants import ConstantEnvelope
+        if not isinstance(envelope, ConstantEnvelope):
+            raise ValueError("upload_constants requires a ConstantEnvelope")
+        payload = envelope.to_bytes()
+        if len(payload) > MAX_PAYLOAD:
+            raise ValueError(
+                f"constant envelope needs {len(payload)} payload bytes; one frame "
+                f"carries at most {MAX_PAYLOAD}, i.e. "
+                f"{(MAX_PAYLOAD - 12) // 9} records"
+            )
+        return self.command(UPLOAD_CONSTANTS, payload)
 
     def call(self, a: int, b: int, budget: int = 100_000):
         from .cpython import integer_argument, require_version

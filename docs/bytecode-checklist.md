@@ -438,20 +438,36 @@ small fixed capacities are much narrower than a general runtime.
 - [x] Upload a single function or a bounded function bundle and invoke it with
   different runtime integer arguments.
 - [x] Save and restore bounded call frames, locals, operands, and return PCs.
-- [ ] Load complete code-object metadata: constants, names, variable names,
-  flags, cells/free variables, exception tables, and source/line positions.
+- [x] Load signed-int32 constant tables transactionally on device (issue
+  #157's bounds; complete code-object metadata remains open below).
+- [ ] Load complete code-object metadata: names, variable names, flags,
+  cells/free variables, exception tables, and source/line positions.
 
 Constants can be transported in a versioned typed-constant envelope
 (`src/fpga_python/constants.py`) that is separate from and leaves unchanged a
 function's `co_code` and inline caches. The envelope is versioned (magic
 "CPCT", version 1); each record carries an index/extent, a kind tag, and a
-signed int32 value. Only `KIND_INT32` constants are supported in this task;
+signed int32 value. Only `KIND_INT32` constants are supported in this domain;
 bool, None, floats, strings and other CPython constant kinds are rejected.
 Bounds: record count and index within [0, MAX_CONSTANTS), value within signed
-int32. Unknown versions, bad magic, truncated records, extra trailing bytes,
-out-of-range indexes/values/kinds, and duplicate extents (indexes) are
-rejected explicitly. No RTL loading, `LOAD_CONST` execution, or object-return
-UART format is added here (see issue #156).
+int32, and at most 227 records per upload frame. Unknown versions, bad magic,
+truncated records, extra trailing bytes, out-of-range indexes/values/kinds,
+and duplicate extents (indexes) are rejected explicitly, by the host codec and
+by the device (transport status INVALID_CONSTANTS).
+
+Device loading (`UPLOAD_CONSTANTS`, command 05, specified in
+docs/serial_protocol.md) writes each validated record straight into the native
+core's 256-entry constant table while the frame streams in, but the published
+bit is cleared on recognition and set only after the whole envelope validates,
+so partial, corrupt, timed-out, or rejected uploads never publish. RESET and
+hardware reset invalidate the table; a shorter replacement republishes with
+its own extents, leaving stale entries beyond the new extent that nothing can
+observe yet. A busy device rejects the command without staging or invalidating,
+and the runnable image is unaffected by any constants rejection. The
+custom-operand (non-CP14) bitstream keeps command 05 unknown. `LOAD_CONST`
+execution, heap constants, arbitrary-precision integers, a device-observable
+record count, and an object-return UART format remain excluded; no opcode
+reads the table in this task (see issues #156 and #157).
 
 The native core tracks initialized/unbound state for the two argument locals
 with per-frame initialized bits (`local_init`). Both slots are marked

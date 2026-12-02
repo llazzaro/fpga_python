@@ -15,6 +15,9 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
     output reg [31:0] instruction_budget,
     output reg [31:0] vm_arg0, vm_arg1,
     output reg vm_bundle,
+    output wire constant_load_we,
+    output wire [7:0] constant_load_addr,
+    output wire [31:0] constant_load_value,
     input wire vm_busy, vm_done,
     input wire [3:0] vm_status,
     input wire [31:0] instruction_count, cycle_count,
@@ -26,6 +29,10 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
     localparam IDLE=4'd0, UPLOAD=4'd1, CRC_BUILD=4'd2,
                TX_OPEN=4'd3, TX_BODY=4'd4, TX_ESCAPE=4'd5, TX_CLOSE=4'd6,
                UPLOAD_READ=4'd7, UPLOAD_VALIDATE=4'd8, UPLOAD_SETUP=4'd9;
+    localparam UPLOAD_CONSTANTS = 8'd5;
+    localparam KIND_INT32 = 8'd0;
+    localparam CONSTANT_MAGIC = 32'h54435043;   // "CPCT" little-endian
+    localparam CONSTANT_VERSION = 32'd1;
     reg [3:0] state;
     // Only the transport and image headers need random access. Instruction
     // bytes are packed during reception into a single-read-port staging RAM.
@@ -43,6 +50,26 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
     reg [7:0] rx_fault, frame_fault;
     reg upload_seen;
     reg rx_busy_upload, frame_busy_upload;
+    // Typed-constant envelope upload state (see src/fpga_python/constants.py
+    // and docs/serial_protocol.md). While an idle UPLOAD_CONSTANTS frame
+    // streams in, each 9-byte record is written straight into the VM constant
+    // table and checked: index below MAX_CONSTANTS, KIND_INT32 only, and no
+    // duplicate extent. Recognition clears the published bit first, so a
+    // partial, corrupt, or rejected upload is never observable; the bit is
+    // set again only after the complete envelope validates. The table itself
+    // lives in the VM; no opcode reads it yet (LOAD_CONST execution is
+    // excluded, issue #157).
+    reg constant_upload_active, constant_seen, constant_ok;
+    reg [31:0] constant_index_accum;
+    // The first value byte is the little-endian least significant one; the
+    // register accumulates with each newer byte above the last, so after
+    // three bytes the fourth completes the field on the wire below.
+    reg [23:0] constant_value_accum;
+    reg [7:0]  constant_kind_byte;
+    reg [3:0]  constant_byte_pos;
+    reg [7:0]  constant_stage_count;
+    reg [255:0] constant_index_seen;
+    reg constants_valid;
     wire [7:0] decoded = escaped ? (rx_data ^ 8'h20) : rx_data;
 
     reg [7:0] packet [0:63];
@@ -87,10 +114,23 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
     assign load_addr = upload_index[7:0];
     assign load_opcode = staging_read[31:0];
     assign load_operand = staging_read[63:32];
+    // Constant table write port: one record per completed 9-byte group during
+    // an idle UPLOAD_CONSTANTS reception. Out-of-range indexes never write.
+    assign constant_load_we = !reset && rx_valid && rx_active && !frame_pending &&
+        rx_data != 8'h7e && !(rx_data == 8'h7d && !escaped) &&
+        rx_count >= 12'd18 && rx_count < 12'd2066 &&
+        {4'd0,rx_count} < 16'd6 + payload_length && constant_upload_active &&
+        constant_byte_pos == 4'd8 && constant_index_accum[31:8] == 24'd0;
+    assign constant_load_addr = constant_index_accum[7:0];
+    // Value fields are little-endian: after three bytes the register holds
+    // them ordered, so the final (most significant) byte completes the value
+    // combinationally here.
+    assign constant_load_value = {decoded,constant_value_accum};
     wire staging_write = !reset && rx_valid && rx_active && !frame_pending &&
         rx_data != 8'h7e && !(rx_data == 8'h7d && !escaped) &&
         rx_count >= 12'd18 && rx_count < 12'd2066 &&
-        {4'd0,rx_count} < 16'd6 + payload_length && staging_byte == 3'd7;
+        {4'd0,rx_count} < 16'd6 + payload_length && !constant_upload_active &&
+        staging_byte == 3'd7;
     // Separate clocked RAM process, no array reset or asynchronous read ports:
     // XST can infer Spartan-6 block RAM rather than thousands of FFs/muxes.
     always @(posedge clk) begin
@@ -111,8 +151,13 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
             rx_active <= 0; escaped <= 0; frame_pending <= 0;
             rx_fault <= 0; frame_fault <= 0; upload_seen <= 0;
             rx_busy_upload <= 0; frame_busy_upload <= 0;
+            constant_upload_active <= 0; constant_seen <= 0; constant_ok <= 1'b1;
+            constant_index_accum <= 0; constant_kind_byte <= 0;
+            constant_value_accum <= 24'd0; constant_byte_pos <= 0;
+            constant_stage_count <= 0; constant_index_seen <= 256'd0;
         end else begin
             upload_seen <= 0;
+            constant_seen <= 0;
             if (consume_frame) frame_pending <= 0;
             if (rx_active && (rx_count != 0 || escaped || rx_fault != 0) && !frame_pending) begin
                 if (gap_count >= FRAME_TIMEOUT_CYCLES-1) begin
@@ -121,6 +166,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                     received_checksum <= rx_checksum;
                     frame_busy_upload <= rx_busy_upload;
                     rx_active <= 0; rx_count <= 0; escaped <= 0;
+                    constant_upload_active <= 0;
                     gap_count <= 0;
                 end else gap_count <= gap_count + 32'd1;
             end
@@ -141,6 +187,12 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                     rx_busy_upload <= 0;
                     rx_checksum <= 0; instruction_shift <= 0;
                     staging_byte <= 0; staging_address <= 0;
+                    // A delimiter ends any in-flight constant reception; the
+                    // validation evidence (ok flag, record count, extent map)
+                    // must survive until the completed frame is judged at IDLE,
+                    // so only the active flag is cleared here. The evidence is
+                    // reset by the first data byte of the next frame instead.
+                    constant_upload_active <= 0;
                 end else if (rx_active && !frame_pending) begin
                     if (rx_data == 8'h7d && !escaped) escaped <= 1;
                     else begin
@@ -148,12 +200,51 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                             rx_fault <= 8'd1;
                         escaped <= 0;
                         if (rx_count < 12'd2070) begin
+                            if (rx_count == 12'd0) begin
+                                // First data byte of a new frame: fresh constant
+                                // validation state for whatever follows.
+                                constant_ok <= 1'b1;
+                                constant_index_accum <= 0; constant_kind_byte <= 0;
+                                constant_value_accum <= 24'd0; constant_byte_pos <= 0;
+                                constant_stage_count <= 0; constant_index_seen <= 256'd0;
+                            end
                             if (rx_count < 12'd18) frame[rx_count[4:0]] <= decoded;
                             if (rx_count >= 12'd18 && rx_count < 12'd2066 &&
                                 {4'd0,rx_count} < 16'd6 + payload_length) begin
-                                instruction_shift <= {decoded,instruction_shift[55:8]};
-                                staging_byte <= staging_byte + 3'd1;
-                                if (staging_byte == 3'd7) staging_address <= staging_address + 8'd1;
+                                if (constant_upload_active) begin
+                                    // Constant record bytes: index (4 LE) + kind (1) + value (4 LE).
+                                    // The first byte lands in the LSB, so each field is complete
+                                    // in little-endian order after its final byte.
+                                    case (constant_byte_pos)
+                                        4'd0,4'd1,4'd2,4'd3:
+                                            constant_index_accum <= {decoded,constant_index_accum[31:8]};
+                                        4'd4: constant_kind_byte <= decoded;
+                                        default:
+                                            constant_value_accum <= {decoded,constant_value_accum[23:8]};
+                                    endcase
+                                    constant_byte_pos <= constant_byte_pos + 4'd1;
+                                    if (constant_byte_pos == 4'd8) begin
+                                        // Record complete: the index must stay below
+                                        // MAX_CONSTANTS, the kind must be KIND_INT32, and no
+                                        // earlier record may claim the same extent. The
+                                        // finished value is captured combinationally by
+                                        // constant_load_we in the same cycle.
+                                        constant_ok <= constant_ok &&
+                                            constant_index_accum[31:8] == 24'd0 &&
+                                            constant_kind_byte == KIND_INT32 &&
+                                            !constant_index_seen[constant_index_accum[7:0]];
+                                        constant_index_seen[constant_index_accum[7:0]] <= 1'b1;
+                                        constant_index_accum <= 0;
+                                        constant_kind_byte <= 0;
+                                        constant_value_accum <= 24'd0;
+                                        constant_byte_pos <= 0;
+                                        constant_stage_count <= constant_stage_count + 8'd1;
+                                    end
+                                end else begin
+                                    instruction_shift <= {decoded,instruction_shift[55:8]};
+                                    staging_byte <= staging_byte + 3'd1;
+                                    if (staging_byte == 3'd7) staging_address <= staging_address + 8'd1;
+                                end
                             end
                             if ({4'd0,rx_count} >= 16'd6 + payload_length &&
                                 {4'd0,rx_count} < 16'd10 + payload_length)
@@ -163,6 +254,16 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                             if (rx_count == 12'd1 && decoded == 8'd2) begin
                                 rx_busy_upload <= vm_busy || run_active;
                                 if (!vm_busy && !run_active) upload_seen <= 1;
+                            end
+                            if (rx_count == 12'd1 && decoded == UPLOAD_CONSTANTS && CPYTHON != 0) begin
+                                // Recognition mirrors UPLOAD: a busy device rejects without
+                                // staging or invalidating; an idle one stages records and
+                                // drops the previously published table first.
+                                rx_busy_upload <= vm_busy || run_active;
+                                if (!vm_busy && !run_active) begin
+                                    constant_seen <= 1;
+                                    constant_upload_active <= 1;
+                                end
                             end
                             if (rx_count == 12'd4) payload_length[7:0] <= decoded;
                             if (rx_count == 12'd5) payload_length[15:8] <= decoded;
@@ -230,6 +331,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
             tx_crc <= 0; upload_index <= 0; upload_count <= 0;
             command_seq <= 0; run_seq <= 0; run_active <= 0;
             last_status <= 8'hff; last_instructions <= 0; last_cycles <= 0;
+            constants_valid <= 0;
         end else begin
             vm_reset <= 0; vm_start <= 0; consume_frame <= 0;
             // The accepted start pulse reaches the core on this edge; ignore
@@ -258,6 +360,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                                 if (incoming_length != 0) reply(8'd1,incoming_seq,8'd4);
                                 else begin
                                     vm_reset <= 1; image_valid <= 0; program_length <= 0;
+                                    constants_valid <= 0;
                                     vm_bundle <= 0;
                                     run_active <= 0; last_status <= 8'hff;
                                     last_instructions <= 0; last_cycles <= 0;
@@ -269,6 +372,27 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                                 else begin
                                     consume_frame <= 0;
                                     state <= UPLOAD_VALIDATE;
+                                end
+                            end
+                            UPLOAD_CONSTANTS: begin
+                                // UPLOAD_CONSTANTS: publish the staged table only when the
+                                // whole versioned typed-constant envelope validated. The
+                                // custom-operand core has no constant table, so command 5
+                                // stays unknown there (BAD_COMMAND, preserved legacy).
+                                if (CPYTHON == 0) reply(8'd5,incoming_seq,8'd3);
+                                else if (frame_busy_upload || vm_busy || run_active)
+                                    reply(8'd5,incoming_seq,8'd6);
+                                else if (incoming_length < 16'd12 ||
+                                    frame_word(5'd6) != CONSTANT_MAGIC ||
+                                    frame_word(5'd10) != CONSTANT_VERSION ||
+                                    frame_word(5'd14) > 32'd256 ||
+                                    {16'd0,incoming_length} != 32'd12 + frame_word(5'd14)*32'd9 ||
+                                    !constant_ok ||
+                                    {24'd0,constant_stage_count} != frame_word(5'd14))
+                                    reply(8'd5,incoming_seq,8'd10);
+                                else begin
+                                    constants_valid <= 1;
+                                    reply(8'd5,incoming_seq,8'd0);
                                 end
                             end
                             8'd3: begin
@@ -291,7 +415,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                                     reply(8'd4,incoming_seq,8'd0);
                                     begin_packet(8'h81,incoming_seq,6'd26);
                                     packet[8] <= vm_busy ? 8'd2 : (last_status != 8'hff ? 8'd3 : (image_valid ? 8'd1 : 8'd0));
-                                    packet[9] <= {7'd0,image_valid}; packet[10] <= last_status; packet[11] <= 0;
+                                    packet[9] <= {6'd0,constants_valid,image_valid}; packet[10] <= last_status; packet[11] <= 0;
                                     packet_word(6'd12,{23'd0,program_length});
                                     packet_word(6'd16,last_instructions); packet_word(6'd20,32'd0);
                                     packet_word(6'd24,last_cycles); packet_word(6'd28,32'd0);
@@ -378,6 +502,9 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
             endcase
             // Recognition invalidates stale code even for a partial/bad-CRC upload.
             if (upload_seen) begin image_valid <= 0; program_length <= 0; end
+            // A recognized UPLOAD_CONSTANTS frame invalidates the previously
+            // published table the same way, before any record is staged.
+            if (constant_seen) constants_valid <= 0;
             // Abort execution as soon as a complete RESET is validated, even
             // when the UART is holding an already offered byte under backpressure.
             // Finish that in-flight frame before emitting the RESET reply.
@@ -385,6 +512,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                 frame_count == 12'd10 && incoming_length == 0 && frame[0] == 8'd1 &&
                 incoming_command == 8'd1 && frame_crc == received_checksum) begin
                 vm_reset <= 1; image_valid <= 0; program_length <= 0;
+                constants_valid <= 0;
                 vm_bundle <= 0;
                 run_active <= 0; last_status <= 8'hff;
                 last_instructions <= 0; last_cycles <= 0;
