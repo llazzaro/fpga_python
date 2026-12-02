@@ -87,9 +87,10 @@ with open_port() as port:
     port.write(encode_frame(Frame(UPLOAD,timed_out_sequence,ten))[:20])
     try:
         session._read(timed_out_sequence,time.monotonic()+0.03)
+    except TimeoutError as error:
+        record('expected_host_timeout',sequence=timed_out_sequence,error=str(error))
+    else:
         raise AssertionError('expected a host timeout')
-    except TimeoutError:
-        pass
     session.command(RESET)
     assert struct.unpack('<BBBBIQQ',session.command(GET_STATUS))[:2]==(0,0)
     record('host_timeout_reset_recovery',passed=True)
