@@ -705,13 +705,16 @@ class NativeSystemTests(unittest.TestCase):
                 frames, _ = self.simulate(actions)
                 self.reply(frames, 1, UPLOAD)
                 for seq, (a, b) in enumerate(pairs, 2):
-                    self.reply(frames, seq, RUN)
-                    outputs, done = self.completion(frames, seq)
-                    if (a, b)[slot] == -(1 << 31):
-                        # Double negation still overflows on the first negation.
-                        self.assertEqual((outputs, done[:2]), ([], (1, 3)))
-                    else:
-                        self.assertEqual((outputs, done[:2]), ([function(a, b)], (0, count)))
+                    self.check_negation_run(frames, seq, (a,b), slot, function, count)
+
+    def check_negation_run(self, frames, seq, pair, slot, function, count):
+        self.reply(frames, seq, RUN)
+        outputs, done = self.completion(frames, seq)
+        if pair[slot] == -(1 << 31):
+            # Double negation still overflows on the first negation.
+            self.assertEqual((outputs, done[:2]), ([], (1, 3)))
+        else:
+            self.assertEqual((outputs, done[:2]), ([function(*pair)], (0, count)))
 
     def test_unary_negation_in_nested_calls_preserves_caller_state(self):
         source = ('def negate(a,b): return -a\n'
