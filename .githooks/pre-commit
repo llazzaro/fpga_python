@@ -7,4 +7,14 @@ if ! command -v project-health >/dev/null 2>&1; then
 fi
 
 repo_root=$(git rev-parse --show-toplevel)
-exec project-health check "$repo_root" --staged --fail-on-new --format console
+cd "$repo_root"
+
+if [ ! -x .venv/bin/python ]; then
+    echo 'pre-commit: .venv/bin/python is required; create the CPython 3.14.4 environment described in README.md.' >&2
+    exit 1
+fi
+
+project-health check "$repo_root" --staged --fail-on-new --format console
+
+echo 'pre-commit: running the full test suite...' >&2
+exec .venv/bin/python -m unittest discover -s tests -v
