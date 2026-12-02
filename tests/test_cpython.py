@@ -1439,6 +1439,63 @@ endmodule
             result=subprocess.run(['vvp',str(executable)],capture_output=True,text=True,timeout=10)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
+    def test_local_init_state(self):
+        # Arguments initialize both local slots on every run; stores mark their
+        # slot initialized; faults leave initialized bits unchanged (atomicity);
+        # reset clears them. local_init is probed directly through the RTL
+        # local-state interface.
+        cases = [
+            # code, args, expected_status, expected_local_init
+            (bytes([128, 0, 86, 0, 35, 0, 27, 0]), (8, 3), 0, 3),   # LOAD_FAST 0, RETURN -> HALT, both init
+            (bytes([128, 0, 89, 1, 112, 0, 35, 0]), (8, 3), 0, 3),   # LOAD_PAIR, STORE_FAST 0, RETURN -> HALT
+            (bytes([128, 0, 89, 1, 112, 1, 35, 0]), (8, 3), 0, 3),   # LOAD_PAIR, STORE_FAST 1, RETURN -> HALT
+            (bytes([128, 0, 89, 1, 112, 255, 35, 0]), (8, 3), 3, 3), # STORE_FAST 255 -> INVALID_ADDRESS, init unchanged
+            (bytes([128, 0, 86, 0, 113, 0, 35, 0]), (8, 3), 0, 3),   # LOAD_FAST 0, STORE_FAST_LOAD_FAST 0, RETURN -> HALT
+        ]
+        checks = []
+        for index, (code, args, expected_status, expected_init) in enumerate(cases):
+            line = int.from_bytes(code, 'little')
+            checks.append(f"""
+ reset=1;@(negedge clk);reset=0;
+ load_we=1;load_opcode=32'h{line & 0xffffffff:08x};load_operand=32'h{line >> 32:08x};
+ @(negedge clk);load_we=0;start=1;@(negedge clk);start=0;
+ wait(done);@(negedge clk);
+ if(status!=4'd{expected_status} || dut.local_init!=2'd{expected_init})
+  $fatal(1,"local init mismatch: case {index}, status %d init %b", status, dut.local_init);
+""")
+        # Reset clears all initialized bits.
+        checks.append("""
+ reset=1;@(negedge clk);reset=0;
+ if(dut.local_init!=2'b00)
+  $fatal(1,"reset did not clear local init bits %b", dut.local_init);
+""")
+        bench = '''
+`timescale 1ns/1ps
+module local_init_test;
+reg clk=0, reset=1, start=0, load_we=0;
+reg [31:0] load_opcode=0,load_operand=0;
+wire out_valid,busy,done;wire signed [31:0] out_data;
+wire [3:0] status;wire [31:0] instructions,cycles;wire [8:0] pc;
+always #5 clk=~clk;
+cpython_vm dut(clk,reset,start,load_we,8'd0,load_opcode,load_operand,
+ 9'd8,32'd100,1'b0,32'd8,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc);
+initial begin
+ repeat(3) @(negedge clk);
+ CHECKS
+ $finish;
+end
+initial begin #100000; $fatal(1,"local init test timed out");end
+endmodule
+'''.replace('CHECKS', '\n'.join(checks))
+        with tempfile.TemporaryDirectory() as directory:
+            testbench=Path(directory)/'test.v';testbench.write_text(bench)
+            executable=Path(directory)/'sim'
+            subprocess.run(['iverilog','-g2001','-Wall','-s','local_init_test','-o',str(executable),
+                            str(testbench),str(ROOT/'rtl/cpython_vm.v')],
+                           capture_output=True,text=True,check=True)
+            result=subprocess.run(['vvp',str(executable)],capture_output=True,text=True,timeout=10)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
     def test_local_stores_through_uart_pins(self):
         image = compile_function(STORE_SOURCES[2]).to_bytes()
         self.check_uart([(UPLOAD,image),(RUN,struct.pack('<Iii',100,8,3)),

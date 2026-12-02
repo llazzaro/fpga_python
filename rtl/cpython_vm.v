@@ -42,6 +42,11 @@ module cpython_vm (
     reg [8:0] length;
     reg [31:0] budget;
     reg signed [31:0] locals0, locals1;
+    // Per-frame local initialization state: one bit per argument slot. Bit N
+    // is set when slot N has been written (arguments count as initialized on
+    // every run start). Distinguishes an assigned local from an unbound one;
+    // call-NULL remains a stack tag (NULL_VALUE), not a local state.
+    reg [1:0] local_init;
     reg signed [31:0] stack [0:31];
     reg [2:0] stack_type [0:31];
     reg [3:0] sp;
@@ -55,6 +60,7 @@ module cpython_vm (
     reg [15:0] function_length [0:3];
     reg [31:0] function_globals [0:3];
     reg signed [31:0] saved_local0 [0:2], saved_local1 [0:2];
+    reg [1:0] saved_local_init [0:2];
     reg [8:0] saved_pc [0:2];
     reg [3:0] saved_sp [0:2];
     reg [1:0] saved_function [0:2];
@@ -153,7 +159,7 @@ module cpython_vm (
         if (reset) begin
             busy <= 0; done <= 0; status <= HALTED; out_valid <= 0; out_data <= 0;
             instruction_count <= 0; cycle_count <= 0; pc <= 0; sp <= 0;
-            length <= 0; budget <= 0; locals0 <= 0; locals1 <= 0; state <= FETCH;
+            length <= 0; budget <= 0; locals0 <= 0; locals1 <= 0; local_init <= 2'b00; state <= FETCH;
             opcode <= 0;
             product <= 0; multiplicand <= 0; multiplier <= 0; multiply_bit <= 0;
             decoded_multiply <= 0;
@@ -163,7 +169,7 @@ module cpython_vm (
             busy <= 1; done <= 0; status <= HALTED; out_valid <= 0; out_data <= 0;
             instruction_count <= 0; cycle_count <= 0; pc <= 0; sp <= 0;
             length <= program_length; budget <= instruction_budget;
-            locals0 <= arg0; locals1 <= arg1; state <= FETCH;
+            locals0 <= arg0; locals1 <= arg1; local_init <= 2'b11; state <= FETCH;
             frame_level <= 0; bundle_active <= bundle_image;
             current_function <= 0; code_base_line <= 0; bundle_bytes <= {program_length,3'b000};
             if (bundle_image) begin
@@ -328,11 +334,13 @@ module cpython_vm (
                         STORE_FAST: begin
                             if (decoded_immediate[0]) locals1 <= right_value;
                             else locals0 <= right_value;
+                            local_init[decoded_immediate[0]] <= 1'b1;
                             sp <= sp - 4'd1;
                         end
                         STORE_FAST_LOAD_FAST: begin
                             if (decoded_immediate[4]) locals1 <= right_value;
                             else locals0 <= right_value;
+                            local_init[decoded_immediate[4]] <= 1'b1;
                             stack[top_index] <= decoded_store_load; stack_type[top_index] <= INTEGER;
                         end
                         STORE_FAST_STORE_FAST: begin
@@ -342,6 +350,7 @@ module cpython_vm (
                             else if (!decoded_immediate[4]) locals0 <= right_value;
                             if (decoded_immediate[0]) locals1 <= left_value;
                             else if (decoded_immediate[4]) locals1 <= right_value;
+                            local_init <= 2'b11;
                             sp <= sp - 4'd2;
                         end
                         COPY: begin
@@ -377,10 +386,12 @@ module cpython_vm (
                         end
                         CALL: begin
                             saved_local0[frame_level] <= locals0; saved_local1[frame_level] <= locals1;
+                            saved_local_init[frame_level] <= local_init;
                             saved_pc[frame_level] <= pc + 9'd8; saved_sp[frame_level] <= sp - 4'd4;
                             saved_function[frame_level] <= current_function;
                             frame_level <= frame_level + 2'd1; sp <= 0; pc <= 0;
                             locals0 <= left_value; locals1 <= right_value;
+                            local_init <= 2'b11;
                             current_function <= call_function_id;
                             code_base_line <= call_base_line; length <= call_length;
                         end
@@ -398,6 +409,7 @@ module cpython_vm (
                                 code_base_line <= function_start[saved_function[caller_frame]][10:3];
                                 length <= function_length[saved_function[caller_frame]][8:0];
                                 locals0 <= saved_local0[caller_frame]; locals1 <= saved_local1[caller_frame];
+                                local_init <= saved_local_init[caller_frame];
                             end
                         end
                         default: finish(INVALID_OPCODE);

@@ -452,6 +452,18 @@ int32. Unknown versions, bad magic, truncated records, extra trailing bytes,
 out-of-range indexes/values/kinds, and duplicate extents (indexes) are
 rejected explicitly. No RTL loading, `LOAD_CONST` execution, or object-return
 UART format is added here (see issue #156).
+
+The native core tracks initialized/unbound state for the two argument locals
+with per-frame initialized bits (`local_init`). Both slots are marked
+initialized when arguments are provided on every run start and on every CALL;
+a STORE_FAST/STORE_FAST_LOAD_FAST/STORE_FAST_STORE_FAST write marks its target
+slot initialized. Initialized bits are saved and restored across CALL/RETURN
+frame boundaries and cleared on reset. An unbound slot (bit clear) is distinct
+from call-NULL (a stack `NULL_VALUE` tag). No opcode in this task faults on an
+uninitialized load (that requires LOAD_FAST_CHECK, explicitly excluded here);
+the bits are tracked so a future check can consume them. Additional local
+slots beyond the existing two are not added (see issue #158).
+
 - [ ] Execute module bodies, classes, comprehensions, lambdas, and dynamic
   `compile`, `eval`, and `exec` within the declared compatibility scope.
 - [ ] Provide general frames/stacks, traceback metadata, recursion handling,
