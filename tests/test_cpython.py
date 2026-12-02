@@ -50,7 +50,59 @@ def store_cases():
     return [(bytes([128, 0])+body+tail, expected) for body, expected in cases]
 
 
+def stack_cases():
+    sub = bytes([44,10])+bytes(10)
+    cases = [(bytes([86,0,59,1])+sub, 0),
+             (bytes([89,1,86,0,59,3])+sub*3, 5),
+             (bytes([89,1,117,2])+sub, -5),
+             (bytes([89,1,89,1,117,4])+sub*3, 0)]
+    return [(bytes([128,0])+body+bytes([35,0]),value) for body,value in cases]
+
+
+def tagged_stack_bundle(copy):
+    leaf = compile_function('def add(a,b): return a-b')
+    global_load = bytes([92,1])+bytes(8)
+    call = bytes([52,2])+bytes(6)
+    if copy:
+        # Duplicate FUNCTION and NULL, consume both call setups in succession.
+        body = global_load+bytes([59,2,59,2,89,1])+call+bytes([86,1])+call
+    else:
+        # Move NULL and FUNCTION to/from TOS; restore a valid CALL layout.
+        body = global_load+bytes([117,2,117,2,89,1,117,4,117,4,117,3,117,3])+call
+    entry = CPythonImage(bytes([128,0])+body+bytes([35,0]))
+    return CPythonBundle((leaf,entry),((255,)*4,(0,255,255,255)),1)
+
+
 class ExportTests(unittest.TestCase):
+    def test_stack_operations_preserve_chained_assignment_and_tags(self):
+        source = 'def add(a,b): a=b=a+b; return a-b'
+        namespace = {}; exec(source, namespace)
+        image = compile_function(source)
+        self.assertEqual(image.code,namespace['add'].__code__.co_code)
+        self.assertIn(bytes([59,1]),image.code)
+        self.assertEqual(load_image(image.to_bytes()),image)
+        for code,_ in stack_cases(): CPythonImage(code).validate()
+        for copy in (False,True):
+            bundle=tagged_stack_bundle(copy)
+            self.assertEqual(load_image(bundle.to_bytes()),bundle)
+
+    def test_stack_operations_validate_depth_capacity_and_preserve_noninteger_tags(self):
+        for opcode,depth,message in ((59,0,'depth'),(117,0,'depth'),(117,1,'depth'),
+                                     (59,2,'underflow'),(117,2,'underflow'),
+                                     (59,255,'underflow'),(117,255,'underflow')):
+            with self.subTest(opcode=opcode,depth=depth),self.assertRaisesRegex(ValueError,message):
+                CPythonImage(bytes([128,0,86,0,opcode,depth,35,0])).validate()
+        for opcode in (59,117):
+            with self.assertRaisesRegex(ValueError,'underflow'):
+                CPythonImage(bytes([128,0,opcode,2,35,0])).validate()
+        with self.assertRaisesRegex(ValueError,'exceeds 4'):
+            CPythonImage(bytes([128,0,89,1,89,1,59,4,35,0])).validate()
+        # Moving NULL or FUNCTION to a store must still reject non-integers.
+        for moves in (bytes([59,1]), bytes([59,2]), bytes([117,2])):
+            code=bytes([128,0,92,1])+bytes(8)+moves+bytes([112,0,35,0])
+            with self.assertRaisesRegex(ValueError,'integer'):
+                CPythonImage(code).validate((0,255,255,255),1,8)
+
     def test_local_stores_preserve_compiler_bytes_and_native_aliases(self):
         seen = set()
         for source in STORE_SOURCES:
@@ -273,6 +325,87 @@ class ExportTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('verilator'), 'requires Verilator')
 class NativeSystemTests(unittest.TestCase):
+    def test_stack_operations_native_order_and_deepest_bundle_indexes(self):
+        cases=[(CPythonImage(code),value) for code,value in stack_cases()]
+        sub=bytes([44,10])+bytes(10)
+        for body,value in ((bytes([89,1])*3+bytes([86,0,59,7]),15),
+                           (bytes([89,1])*4+bytes([117,8]),10)):
+            function=CPythonImage(bytes([128,0])+body+sub*7+bytes([35,0]))
+            cases.append((CPythonBundle((function,),((255,)*4,),0),value))
+        cases += [(tagged_stack_bundle(True),2),(tagged_stack_bundle(False),5)]
+        actions=[]
+        for index,(image,_) in enumerate(cases):
+            actions+=self.command(UPLOAD,index*2+1,image.to_bytes())
+            actions+=self.command(RUN,index*2+2,struct.pack('<Iii',1000,8,3))
+        frames,_=self.simulate(actions)
+        for index,(_,value) in enumerate(cases):
+            values,done=self.completion(frames,index*2+2)
+            self.assertEqual((values,done[0]),([value],0),index)
+
+    def test_chained_assignment_compiler_and_nested_calls_repeated_runs(self):
+        sources=['def add(a,b): a=b=a+b; return a+b',
+                 'def leaf(a,b): a=b=a-b; return a+b\ndef add(a,b): a=b=a+b; return a+leaf(a,b)+b']
+        actions=[];expected=[];seq=0
+        for source in sources:
+            namespace={};exec(source,namespace)
+            seq+=1;actions+=self.command(UPLOAD,seq,compile_function(source).to_bytes())
+            for a,b in ((8,3),(-7,12),(0,0),(8,3)):
+                seq+=1;actions+=self.command(RUN,seq,struct.pack('<Iii',1000,a,b))
+                expected.append((seq,namespace['add'](a,b)))
+        frames,_=self.simulate(actions)
+        for seq,value in expected:
+            values,done=self.completion(frames,seq)
+            self.assertEqual((values,done[0]),([value],0))
+
+    def test_copied_and_swapped_function_and_null_tags_cannot_be_stored(self):
+        actions=[]
+        for index,moves in enumerate((bytes([59,1]),bytes([59,2]),bytes([117,2]))):
+            bundle=tagged_stack_bundle(True)
+            # Keep a structurally valid directory; bypass host code validation.
+            raw=bytearray(bundle.to_bytes())
+            start=12+struct.unpack_from('<H',raw,28)[0]
+            raw[start+12:start+16]=moves+bytes([112,0])
+            actions+=self.command(UPLOAD,index*2+1,raw)
+            actions+=self.command(RUN,index*2+2,struct.pack('<Iii',1000,8,3))
+        frames,_=self.simulate(actions)
+        for index in range(3):
+            values,done=self.completion(frames,index*2+2)
+            self.assertEqual((values,done[0]),([],2))
+
+    def test_stack_operations_device_faults_frame_isolation_and_reset(self):
+        cases=[]
+        for opcode,depth,status in ((59,0,3),(117,0,3),(117,1,3),
+                                    (59,2,4),(117,2,4),(59,255,4),(117,255,4)):
+            cases.append((bytes([128,0,86,0,opcode,depth,35,0]),status))
+        cases += [(bytes([128,0,opcode,2,35,0]),4) for opcode in (59,117)]
+        cases += [(bytes([128,0,89,1,89,1,59,depth,35,0]),5) for depth in (1,4)]
+        actions=[]
+        for index,(code,_) in enumerate(cases):
+            raw=struct.pack('<4sII',b'CP14',VERSION_WORD,len(code))+code+bytes(-len(code)%8)
+            actions+=self.command(UPLOAD,index*2+1,raw)
+            actions+=self.command(RUN,index*2+2,struct.pack('<Iii',100,8,3))
+        seq=len(cases)*2
+        for opcode in (59,117):
+            # Caller retains an operand; callee must not access the caller frame.
+            source='def leaf(a,b): return a+a\ndef add(a,b): return a+leaf(a,b)'
+            bundle=compile_function(source)
+            code=bytes([128,0,86,0,59,1,44,0])+bytes(10)+bytes([35,0])
+            bundle=CPythonBundle((CPythonImage(code),bundle.functions[1]),bundle.globals_maps,1)
+            raw=bytearray(bundle.to_bytes())
+            start=12+struct.unpack_from('<H',raw,20)[0]
+            raw[start+4:start+6]=bytes([opcode,2])
+            seq+=1;actions+=self.command(UPLOAD,seq,raw)
+            seq+=1;actions+=self.command(RUN,seq,struct.pack('<Iii',1000,8,3))
+            cases.append((None,4))
+        seq+=1;actions+=self.command(RESET,seq)
+        seq+=1;actions+=self.command(UPLOAD,seq,tagged_stack_bundle(True).to_bytes())
+        seq+=1;actions+=self.command(RUN,seq,struct.pack('<Iii',1000,8,3))
+        frames,_=self.simulate(actions)
+        for index,(_,status) in enumerate(cases):
+            values,done=self.completion(frames,index*2+2)
+            self.assertEqual((values,done[0]),([],status),index)
+        self.assertEqual(self.completion(frames,seq)[0],[2])
+
     def test_local_stores_compiled_assignments_calls_and_reinitialization(self):
         actions = []; expected = []; seq = 0
         for source in STORE_SOURCES:
@@ -865,6 +998,75 @@ def entry(a,b): return second(a,b)+a
 
 @unittest.skipUnless(shutil.which('iverilog') and shutil.which('vvp'), 'requires Icarus Verilog')
 class NativeBoardTests(unittest.TestCase):
+    def test_stack_faults_are_atomic_and_reset_aborts_stack_operations(self):
+        cases=[(59,0,3,0,0,3),(117,1,3,0,0,3),(59,4,3,0,0,4),
+               (117,255,3,0,0,4),(59,4,4,0,0,5),
+               (59,1,3,0,3,2),(117,2,3,3,0,2),(117,2,3,0,3,2)]
+        checks=[]
+        for opcode,arg,depth,left_tag,right_tag,status in cases:
+            line=int.from_bytes(bytes([128,0,89,1,89,1,opcode,arg]),'little')
+            checks.append(f"""
+ reset=1;@(negedge clk);reset=0;
+ load_we=1;load_opcode=32'h{line & 0xffffffff:08x};load_operand=32'h{line >> 32:08x};
+ @(negedge clk);load_we=0;start=1;@(negedge clk);start=0;
+ wait(dut.state==dut.DECODE && pc==6);@(negedge clk);
+ dut.sp=4'd{depth};dut.stack_type[1]=2'd{left_tag};
+ dut.stack_type[2]=2'd{right_tag};dut.right_type=2'd{right_tag};
+ wait(done);@(negedge clk);
+ if(status!=4'd{status} || out_valid || dut.locals0!=8 || dut.locals1!=3 ||
+    dut.sp!=4'd{depth} || dut.stack[0]!=8 || dut.stack[1]!=3 ||
+    dut.stack[2]!=8 || dut.stack[3]!=3 || dut.stack_type[0]!=0 ||
+    dut.stack_type[1]!=2'd{left_tag} || dut.stack_type[2]!=2'd{right_tag} || dut.stack_type[3]!=0)
+  $fatal(1,"stack fault changed state: opcode {opcode}, depth {arg}");
+""")
+        for opcode in (59,117):
+            for state in ('DECODE','EXECUTE'):
+                # [a,b], then COPY/SWAP 2: reset must cancel its pending write.
+                line=int.from_bytes(bytes([128,0,89,1,opcode,2,35,0]),'little')
+                checks.append(f"""
+ reset=1;@(negedge clk);reset=0;
+ load_we=1;load_opcode=32'h{line & 0xffffffff:08x};load_operand=32'h{line >> 32:08x};
+ @(negedge clk);load_we=0;start=1;@(negedge clk);start=0;
+ wait(dut.state==dut.{state} && pc==4);@(negedge clk);
+ reset=1;@(negedge clk);reset=0;
+ if(busy || done || out_valid || dut.sp!=0 || instructions!=0 ||
+    dut.stack[0]!=8 || dut.stack[1]!=3)
+  $fatal(1,"reset failed to cancel {opcode} in {state}");
+""")
+        bench='''
+`timescale 1ns/1ps
+module stack_fault_test;
+reg clk=0,reset=1,start=0,load_we=0;
+reg [31:0] load_opcode=0,load_operand=0;
+wire out_valid,busy,done;wire signed [31:0] out_data;
+wire [3:0] status;wire [31:0] instructions,cycles;wire [8:0] pc;
+always #5 clk=~clk;
+cpython_vm dut(clk,reset,start,load_we,8'd0,load_opcode,load_operand,
+ 9'd8,32'd100,1'b0,32'd8,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc);
+initial begin
+ repeat(3) @(negedge clk);
+ CHECKS
+ $finish;
+end
+initial begin #100000; $fatal(1,"stack checks timed out");end
+endmodule
+'''.replace('CHECKS','\n'.join(checks))
+        with tempfile.TemporaryDirectory() as directory:
+            testbench=Path(directory)/'test.v';testbench.write_text(bench)
+            executable=Path(directory)/'sim'
+            subprocess.run(['iverilog','-g2001','-Wall','-s','stack_fault_test','-o',str(executable),
+                            str(testbench),str(ROOT/'rtl/cpython_vm.v')],
+                           capture_output=True,text=True,check=True)
+            result=subprocess.run(['vvp',str(executable)],capture_output=True,text=True,timeout=10)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_chained_assignment_and_tagged_stack_calls_through_uart_pins(self):
+        image=compile_function('def add(a,b): a=b=a+b; return a+b').to_bytes()
+        self.check_uart([(UPLOAD,image),(RUN,struct.pack('<Iii',100,8,3)),
+                         (RUN,struct.pack('<Iii',100,-7,12))],[22,10],[8,8])
+        bundle=tagged_stack_bundle(True).to_bytes()
+        self.check_uart([(UPLOAD,bundle),(RUN,struct.pack('<Iii',100,8,3))],[2],[17])
+
     def test_store_faults_leave_locals_and_stack_unchanged(self):
         cases = []
         for opcode in (112,113,114):

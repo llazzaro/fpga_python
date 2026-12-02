@@ -43,11 +43,11 @@ slots, depth or value types. UART-pin execution uses Verilog-2001 elaboration.
 
 ## Task 3: COPY/SWAP (#3)
 
-- [ ] Test compiled chained assignment, top/deepest depth, invalid depths,
+- [x] Test compiled chained assignment, top/deepest depth, invalid depths,
   capacity, FUNCTION/NULL/INTEGER preservation and frame isolation.
-- [ ] Add host tagged stack operations and RTL indexed stack reads into
+- [x] Add host tagged stack operations and RTL indexed stack reads into
   DECODE registers; validate before EXECUTE writes both value and tag.
-- [ ] Update the same contracts; verify and push.
+- [x] Update the same contracts; verify and push.
 
 ## Review focus
 
@@ -59,3 +59,11 @@ slots, depth or value types. UART-pin execution uses Verilog-2001 elaboration.
 
 Physical synthesis/timing and hardware checks require the vendor toolchain and
 board; simulation/lint/elaboration provide no new physical timing guarantee.
+
+Validation: 126/126 tests and strict full-top Verilator 5.054 lint passed.
+Verilog-2001 UART-pin tests execute chained assignments and tagged calls.
+Direct RTL checks cover fault atomicity and reset cancellation at both
+DECODE and EXECUTE. Independent final review found no actionable issues
+across all three opcode changes, including pinned CPython semantics,
+store aliases, tag handling, frame isolation and test observability.
+CI passed for the first two issue commits before the third was pushed.

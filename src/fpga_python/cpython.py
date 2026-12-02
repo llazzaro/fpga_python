@@ -23,6 +23,7 @@ LOAD_PAIR, LOAD_PAIR_OWNED, BINARY_OP, RETURN_VALUE, NOP = 87, 89, 44, 35, 27
 LOAD_GLOBAL, CALL = 92, 52
 UNARY_NEGATIVE = 41
 LOAD_SMALL_INT = 94
+COPY, SWAP = 59, 117
 STORE_FAST, STORE_FAST_LOAD_FAST, STORE_FAST_STORE_FAST = 112, 113, 114
 MAX_FUNCTIONS = 4
 DIRECTORY_SIZE = 40
@@ -79,6 +80,17 @@ class CPythonImage:
                     raise ValueError("local stores require integer operands")
                 if opcode != STORE_FAST_LOAD_FAST:
                     del stack[-count:]
+            elif opcode in (COPY, SWAP):
+                if arg < (1 if opcode == COPY else 2):
+                    raise ValueError("invalid CPython stack depth operand")
+                if arg > len(stack):
+                    raise ValueError("CPython operand stack underflow")
+                if opcode == COPY:
+                    if len(stack) == stack_limit:
+                        raise ValueError(f"CPython operand stack exceeds {stack_limit} entries")
+                    stack.append(stack[-arg])
+                else:
+                    stack[-1], stack[-arg] = stack[-arg], stack[-1]
             elif opcode == UNARY_NEGATIVE:
                 if arg != 0:
                     raise ValueError("UNARY_NEGATIVE requires a zero operand")

@@ -26,7 +26,8 @@ module cpython_vm (
                LOAD_PAIR=8'd87, LOAD_PAIR_OWNED=8'd89,
                BINARY_OP=8'd44, RETURN_VALUE=8'd35, NOP=8'd27,
                LOAD_GLOBAL=8'd92, CALL=8'd52, UNARY_NEGATIVE=8'd41, LOAD_SMALL_INT=8'd94,
-               STORE_FAST=8'd112, STORE_FAST_LOAD_FAST=8'd113, STORE_FAST_STORE_FAST=8'd114;
+               STORE_FAST=8'd112, STORE_FAST_LOAD_FAST=8'd113, STORE_FAST_STORE_FAST=8'd114,
+               COPY=8'd59, SWAP=8'd117;
     localparam INTEGER=2'd0, FUNCTION=2'd1, NULL_VALUE=2'd2;
     (* ram_style = "block" *) reg [63:0] code_memory [0:255];
     reg [63:0] code_line;
@@ -86,6 +87,12 @@ module cpython_vm (
     reg decoded_multiply;
     reg [7:0] decoded_immediate;
     reg signed [31:0] decoded_store_load;
+    // Reduce only the slot bits; never borrow into another frame's address.
+    wire [2:0] indexed_slot = sp[2:0] - fetched_operand[2:0];
+    wire [4:0] indexed_stack = {frame_level,indexed_slot};
+    reg [4:0] decoded_stack_index;
+    reg signed [31:0] decoded_stack_value;
+    reg [1:0] decoded_stack_type;
     reg [63:0] product, multiplicand;
     reg [31:0] multiplier;
     reg [4:0] multiply_bit;
@@ -181,6 +188,9 @@ module cpython_vm (
                     decoded_binary <= binary_result[31:0];
                     decoded_negative <= negative[31:0];
                     decoded_immediate <= fetched_operand;
+                    decoded_stack_index <= indexed_stack;
+                    decoded_stack_value <= stack[indexed_stack];
+                    decoded_stack_type <= stack_type[indexed_stack];
                     // STORE_FAST_LOAD_FAST reads the local after storing, including aliases.
                     decoded_store_load <= fetched_operand[7:4] == fetched_operand[3:0] ?
                                           right_value : (fetched_operand[0] ? locals1 : locals0);
@@ -215,6 +225,16 @@ module cpython_vm (
                                 decoded_fault <= STACK_UNDERFLOW;
                             else if (right_type != INTEGER ||
                                      (fetched_instruction[7:0] == STORE_FAST_STORE_FAST && left_type != INTEGER))
+                                decoded_fault <= INVALID_OPCODE;
+                        end
+                        COPY, SWAP: begin
+                            if (fetched_operand < (fetched_instruction[7:0] == COPY ? 8'd1 : 8'd2))
+                                decoded_fault <= INVALID_ADDRESS;
+                            else if (fetched_operand > {4'd0,sp}) decoded_fault <= STACK_UNDERFLOW;
+                            else if (fetched_instruction[7:0] == COPY && sp == stack_limit)
+                                decoded_fault <= STACK_OVERFLOW;
+                            else if (stack_type[indexed_stack] > NULL_VALUE ||
+                                     (fetched_instruction[7:0] == SWAP && right_type > NULL_VALUE))
                                 decoded_fault <= INVALID_OPCODE;
                         end
                         UNARY_NEGATIVE: begin
@@ -295,6 +315,17 @@ module cpython_vm (
                             if (decoded_immediate[0]) locals1 <= left_value;
                             else if (decoded_immediate[4]) locals1 <= right_value;
                             sp <= sp - 4'd2;
+                        end
+                        COPY: begin
+                            stack[push_index] <= decoded_stack_value;
+                            stack_type[push_index] <= decoded_stack_type;
+                            sp <= sp + 4'd1;
+                        end
+                        SWAP: begin
+                            stack[top_index] <= decoded_stack_value;
+                            stack_type[top_index] <= decoded_stack_type;
+                            stack[decoded_stack_index] <= right_value;
+                            stack_type[decoded_stack_index] <= right_type;
                         end
                         UNARY_NEGATIVE: begin
                             stack[top_index] <= decoded_negative;

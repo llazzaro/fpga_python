@@ -29,7 +29,7 @@ Python's arbitrary-precision integer behavior is not implemented.
 
 | Inventory | Entries | Current implementation |
 | --- | ---: | --- |
-| Ordinary execution instructions | 118 | 15 instruction names, mostly partial |
+| Ordinary execution instructions | 118 | 17 instruction names, mostly partial |
 | Inline cache marker | 1 | Partial layout support |
 | Instrumented instructions | 21 | None |
 | Internal/reserved entries | 3 | None; scope decisions required |
@@ -100,7 +100,7 @@ and differential tests against CPython, not just a decoder case.
 - [ ] `COMPARE_OP` (56)
 - [ ] `CONTAINS_OP` (57)
 - [ ] `CONVERT_VALUE` (58)
-- [ ] `COPY` (59)
+- [x] `COPY` (59) — **Partial:** positive one-based depth, checked capacity and frame bounds; preserves INTEGER/FUNCTION/NULL tags, no generic object ownership.
 - [ ] `COPY_FREE_VARS` (60)
 - [ ] `DELETE_ATTR` (61)
 - [ ] `DELETE_DEREF` (62)
@@ -158,7 +158,7 @@ and differential tests against CPython, not just a decoder case.
 - [x] `STORE_FAST_STORE_FAST` (114) — **Partial:** INTEGER stores to argument locals 0/1 only; checked depth/tags and CPython fused ordering, including aliases.
 - [ ] `STORE_GLOBAL` (115)
 - [ ] `STORE_NAME` (116)
-- [ ] `SWAP` (117)
+- [x] `SWAP` (117) — **Partial:** one-based depth at least two, checked frame bounds; atomically swaps values and INTEGER/FUNCTION/NULL tags.
 - [ ] `UNPACK_EX` (118)
 - [ ] `UNPACK_SEQUENCE` (119)
 - [ ] `YIELD_VALUE` (120)

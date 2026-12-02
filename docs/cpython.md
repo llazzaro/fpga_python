@@ -64,7 +64,7 @@ arbitrary-precision object runtime.
 
 Supported native instructions are `RESUME 0`, `NOP`, `LOAD_FAST`,
 `LOAD_FAST_BORROW`, the two fused local-load variants, `LOAD_SMALL_INT`,
-`STORE_FAST`, `STORE_FAST_LOAD_FAST`, `STORE_FAST_STORE_FAST`, `BINARY_OP 0` (addition),
+`STORE_FAST`, `STORE_FAST_LOAD_FAST`, `STORE_FAST_STORE_FAST`, `COPY`, `SWAP`, `BINARY_OP 0` (addition),
 `BINARY_OP 5` (multiplication), `BINARY_OP 10` (subtraction), `UNARY_NEGATIVE`
 and `RETURN_VALUE`.
 Bundles additionally support statically resolved `LOAD_GLOBAL`
@@ -77,6 +77,31 @@ native/keyword calls, loops, heap allocation and FastAPI are future work.
 `cpython_vm.v` is an FPGA bytecode processor; no MicroBlaze or CPU running the
 CPython C interpreter is involved. The host validates and packages bytecode,
 uploads it and displays the FPGA's returned integer.
+
+## Tagged stack copies and swaps
+
+`COPY` (59) duplicates the entry at one-based depth `oparg` (1 is TOS).
+`SWAP` (117) exchanges TOS with the indexed entry and requires depth at
+least 2, matching the pinned runtime. Both move the value and its tag
+atomically; INTEGER, FUNCTION and NULL all retain their identity. A copied
+or swapped FUNCTION/NULL cannot be stored to an integer local or used as
+an arithmetic operand. General Python object ownership is out of scope.
+
+The host and FPGA check the minimum depth, accessible current-frame depth
+and COPY capacity before writing. Hardware reports `INVALID_ADDRESS` for
+zero depth (also depth 1 for SWAP), `STACK_UNDERFLOW` for a depth beyond SP,
+and `STACK_OVERFLOW` for COPY on a full frame, in that priority order.
+Unknown internal tags fault as `INVALID_OPCODE`. Indexed slot arithmetic
+cannot cross a frame boundary; faults leave stack values, tags and locals
+unchanged. Reset cancels pending stack writes in DECODE or EXECUTE.
+`def add(a,b): a=b=a+b; return a+b` now runs its unchanged COPY and fused
+store instructions. Bundled calls also preserve copied function/NULL pairs.
+
+Each operation advances two bytes and consumes one instruction, with no
+extra cycles. The indexed read and tag selection end at DECODE registers;
+EXECUTE writes registered values and tags. This adds a stack selection
+path; lint, Verilog-2001 elaboration and simulation do not establish its
+physical synthesis cost or timing, which remain unmeasured.
 
 ## Updating argument locals
 
