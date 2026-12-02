@@ -18,9 +18,7 @@ def build_simulator(native=False):
                 ("fpga_vm.v", "serial_loader.v", "fpga_system.v"))]
     sources.append(ROOT / "sim" / "system_main.cpp")
     executable = build / "system_sim"
-    if executable.exists() and all(
-        path.stat().st_mtime_ns <= executable.stat().st_mtime_ns for path in sources
-    ):
+    if _build_is_current(executable, sources):
         return executable
     if shutil.which("verilator") is None:
         raise RuntimeError("Verilator is required for system simulation")
@@ -40,23 +38,7 @@ def build_simulator(native=False):
 
 def run_actions(actions, native=False):
     """Drive send/wait/reset/error, ready (-1=auto), and assert_idle actions."""
-    lines = []
-    for kind, value in actions:
-        if kind == "send":
-            if value:
-                lines.append(f"SEND {value.hex()}")
-        elif kind == "wait":
-            if type(value) is not int or not 0 <= value <= 10000000:
-                raise ValueError("wait cycles must be from 0 to 10000000")
-            lines.append(f"WAIT {value}")
-        elif kind == "ready":
-            if type(value) is not int or value not in (-1, 0, 1):
-                raise ValueError("ready must be -1 (auto), 0, or 1")
-            lines.append(f"READY {value}")
-        elif kind in ("reset", "error", "assert_idle"):
-            lines.append(kind.upper())
-        else:
-            raise ValueError(f"unknown action: {kind}")
+    lines = [line for kind, value in actions if (line := _action_line(kind, value)) is not None]
     executable = build_simulator(native)
     with tempfile.TemporaryDirectory(prefix="fpvm-system-") as directory:
         script = Path(directory) / "actions.txt"
@@ -66,3 +48,34 @@ def run_actions(actions, native=False):
     if result.returncode:
         raise RuntimeError(f"system simulation failed: {result.stderr.strip()}")
     return json.loads(result.stdout)
+
+
+def _build_is_current(executable, sources):
+    if not executable.exists():
+        return False
+    built_at = executable.stat().st_mtime_ns
+    return all(path.stat().st_mtime_ns <= built_at for path in sources)
+
+
+def _wait_line(value):
+    if type(value) is not int or not 0 <= value <= 10000000:
+        raise ValueError("wait cycles must be from 0 to 10000000")
+    return f"WAIT {value}"
+
+
+def _ready_line(value):
+    if type(value) is not int or value not in (-1, 0, 1):
+        raise ValueError("ready must be -1 (auto), 0, or 1")
+    return f"READY {value}"
+
+
+def _action_line(kind, value):
+    if kind == "send":
+        return f"SEND {value.hex()}" if value else None
+    if kind == "wait":
+        return _wait_line(value)
+    if kind == "ready":
+        return _ready_line(value)
+    if kind in ("reset", "error", "assert_idle"):
+        return kind.upper()
+    raise ValueError(f"unknown action: {kind}")
