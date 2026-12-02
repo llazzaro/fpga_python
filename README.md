@@ -121,6 +121,7 @@ image formats. Features in one path do not imply support in the other.
 | Resolve a function | `LOAD_GLOBAL` | Static references to functions in the same bundle, with the NULL call sentinel |
 | Call a function | `CALL 2` | Exactly two positional integer arguments |
 | Run a unary intrinsic | `CALL_INTRINSIC_1 5` | `INTRINSIC_UNARY_POSITIVE` on one integer operand; identity result |
+| Run a binary intrinsic | `CALL_INTRINSIC_2` | Dispatch rejects every selector; none works in the bounded integer subset |
 | Return an integer | `RETURN_VALUE` | Returns to the caller or sends the outermost result to the host |
 | Inline cache layout | `CACHE` entries | Preserved and skipped according to the owning instruction; not executed independently |
 

@@ -254,6 +254,28 @@ class NativeArithmeticExportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'integer'):
             CPythonImage(code).validate((0, 255, 255, 255), 1, 8)
 
+    def test_intrinsic2_dispatch_rejects_every_selector_in_integer_subset(self):
+        # CALL_INTRINSIC_2 serves exception-group and type-parameter metadata,
+        # which require objects the bounded integer runtime does not provide.
+        # The compiler therefore emits no bounded-subset trigger for it; the
+        # dispatch still validates and rejects every selector explicitly.
+        # Selector 0 is invalid; selectors above the defined range are unknown.
+        for selector in (0, 6, 255):
+            with self.subTest(selector=selector), self.assertRaisesRegex(ValueError, 'selector'):
+                CPythonImage(bytes([128, 0, 86, 0, 86, 1, 54, selector, 35, 0])).validate()
+        # Every defined selector is unsupported in the integer subset.
+        for selector in (1, 2, 3, 4, 5):
+            with self.subTest(selector=selector), self.assertRaisesRegex(ValueError, 'implemented'):
+                CPythonImage(bytes([128, 0, 86, 0, 86, 1, 54, selector, 35, 0])).validate()
+        # Two integer inputs are required before any rejection.
+        with self.assertRaisesRegex(ValueError, 'underflow'):
+            CPythonImage(bytes([128, 0, 54, 5, 35, 0])).validate()
+        with self.assertRaisesRegex(ValueError, 'underflow'):
+            CPythonImage(bytes([128, 0, 86, 0, 54, 5, 35, 0])).validate()
+        code = bytes([128, 0, 86, 0, 86, 1, 54, 5, 35, 0])
+        with self.assertRaisesRegex(ValueError, 'integer'):
+            CPythonImage(code).validate((0, 255, 255, 255), 1, 8)
+
 
 
 class NativeBundleExportTests(unittest.TestCase):
@@ -876,6 +898,42 @@ class NativeIntrinsicSystemTests(NativeSystemCase):
                 (bytes([128, 0, 53, 5, 35, 0]), 4),
                 # LOAD_GLOBAL leaves FUNCTION/NULL; the intrinsic needs an int.
                 (bytes([128, 0, 92, 1]) + bytes(8) + bytes([53, 5, 35, 0]), 2),
+        ):
+            raw = struct.pack('<4sII', b'CP14', VERSION_WORD, len(code))
+            cases.append((raw + code + bytes(-len(code) % 8), status))
+        actions = []
+        for index, (raw, _) in enumerate(cases):
+            actions += self.command(UPLOAD, index * 2 + 1, raw)
+            actions += self.command(RUN, index * 2 + 2, struct.pack('<Iii', 100, 8, 3))
+        seq = len(cases) * 2 + 1
+        actions += self.command(RESET, seq)
+        actions += self.command(UPLOAD, seq + 1, compile_function('def add(a,b): return +a').to_bytes())
+        actions += self.command(RUN, seq + 2, struct.pack('<Iii', 100, 8, 3))
+        frames, _ = self.simulate(actions)
+        for index, (_, status) in enumerate(cases):
+            values, done = self.completion(frames, index * 2 + 2)
+            self.assertEqual((values, done[0]), ([], status), index)
+        values, done = self.completion(frames, seq + 2)
+        self.assertEqual((values, done[:2]), ([8], (0, 4)))
+
+
+class NativeIntrinsic2SystemTests(NativeSystemCase):
+    def test_device_rejects_every_intrinsic2_selector_and_recovers(self):
+        cases = []
+        for code, status in (
+                # Selector 0 is invalid (two integer inputs present).
+                (bytes([128, 0, 86, 0, 86, 1, 54, 0, 35, 0]), 2),
+                # Selectors above the defined range are unknown.
+                (bytes([128, 0, 86, 0, 86, 1, 54, 6, 35, 0]), 2),
+                (bytes([128, 0, 86, 0, 86, 1, 54, 255, 35, 0]), 2),
+                # Every defined selector is unsupported in the integer subset.
+                (bytes([128, 0, 86, 0, 86, 1, 54, 1, 35, 0]), 2),
+                (bytes([128, 0, 86, 0, 86, 1, 54, 5, 35, 0]), 2),
+                # Zero or one integer input: stack underflow.
+                (bytes([128, 0, 54, 5, 35, 0]), 4),
+                (bytes([128, 0, 86, 0, 54, 5, 35, 0]), 4),
+                # LOAD_GLOBAL leaves FUNCTION/NULL; the intrinsic needs ints.
+                (bytes([128, 0, 92, 1]) + bytes(8) + bytes([54, 5, 35, 0]), 2),
         ):
             raw = struct.pack('<4sII', b'CP14', VERSION_WORD, len(code))
             cases.append((raw + code + bytes(-len(code) % 8), status))

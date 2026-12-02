@@ -26,7 +26,7 @@ module cpython_vm (
                LOAD_PAIR=8'd87, LOAD_PAIR_OWNED=8'd89,
                BINARY_OP=8'd44, RETURN_VALUE=8'd35, NOP=8'd27,
                LOAD_GLOBAL=8'd92, CALL=8'd52, CALL_INTRINSIC_1=8'd53,
-               UNARY_NEGATIVE=8'd41, LOAD_SMALL_INT=8'd94,
+               CALL_INTRINSIC_2=8'd54, UNARY_NEGATIVE=8'd41, LOAD_SMALL_INT=8'd94,
                STORE_FAST=8'd112, STORE_FAST_LOAD_FAST=8'd113, STORE_FAST_STORE_FAST=8'd114,
                COPY=8'd59, SWAP=8'd117;
     localparam INTEGER=2'd0, FUNCTION=2'd1, NULL_VALUE=2'd2;
@@ -280,6 +280,18 @@ module cpython_vm (
                             else if (right_type != INTEGER) decoded_fault <= INVALID_OPCODE;
                             else if (fetched_operand != 8'd5) decoded_fault <= INVALID_OPCODE;
                         end
+                        CALL_INTRINSIC_2: begin
+                            // Selector 0 is invalid; selectors above the highest
+                            // defined selector are unknown. Two integer inputs are
+                            // required; no selector is implemented in the bounded
+                            // integer subset, so every selector is rejected here.
+                            if (fetched_operand == 8'd0) decoded_fault <= INVALID_OPCODE;
+                            else if (fetched_operand > 8'd5) decoded_fault <= INVALID_OPCODE;
+                            else if (sp < 4'd2) decoded_fault <= STACK_UNDERFLOW;
+                            else if (left_type != INTEGER || right_type != INTEGER)
+                                decoded_fault <= INVALID_OPCODE;
+                            else decoded_fault <= INVALID_OPCODE;
+                        end
                         RETURN_VALUE: begin
                             if (fetched_operand != 0) decoded_fault <= INVALID_OPCODE;
                             else if (sp == 0) decoded_fault <= STACK_UNDERFLOW;
@@ -368,6 +380,7 @@ module cpython_vm (
                             code_base_line <= call_base_line; length <= call_length;
                         end
                         CALL_INTRINSIC_1: begin end
+                        CALL_INTRINSIC_2: begin end
                         RETURN_VALUE: begin
                             if (frame_level == 0) begin
                                 out_valid <= 1; out_data <= right_value;

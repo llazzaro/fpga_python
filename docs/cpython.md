@@ -68,8 +68,11 @@ Supported native instructions are `RESUME 0`, `NOP`, `LOAD_FAST`,
 `BINARY_OP 5` (multiplication), `BINARY_OP 10` (subtraction), `UNARY_NEGATIVE`
 and `RETURN_VALUE`.
 Bundles additionally support statically resolved `LOAD_GLOBAL`,
-positional `CALL 2` and unary intrinsic `CALL_INTRINSIC_1 5`
-(`INTRINSIC_UNARY_POSITIVE`, identity on one integer operand).
+positional `CALL 2`, unary intrinsic `CALL_INTRINSIC_1 5`
+(`INTRINSIC_UNARY_POSITIVE`, identity on one integer operand) and binary
+intrinsic dispatch `CALL_INTRINSIC_2`, which rejects every selector because
+none works within the bounded integer subset (exception-group and
+type-parameter metadata require objects the integer runtime does not provide).
 Export rejects unsupported operations, local slots, closures,
 generators/coroutines, malformed cache layout and invalid stack use. The FPGA
 independently checks opcode, local index, stack bounds, code bounds, arithmetic

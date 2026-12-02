@@ -9,6 +9,7 @@ RESUME, LOAD_FAST, LOAD_FAST_BORROW = 128, 84, 86
 LOAD_PAIR, LOAD_PAIR_OWNED, BINARY_OP, RETURN_VALUE, NOP = 87, 89, 44, 35, 27
 LOAD_GLOBAL, CALL = 92, 52
 CALL_INTRINSIC_1 = 53
+CALL_INTRINSIC_2 = 54
 UNARY_NEGATIVE = 41
 LOAD_SMALL_INT = 94
 COPY, SWAP = 59, 117
@@ -146,6 +147,25 @@ def _intrinsic1(state, opcode, arg):
     return 2
 
 
+def _intrinsic2(state, opcode, arg):
+    # arg is the pinned intrinsic selector. Selector 0 is invalid and values
+    # above the highest defined selector are unknown; both are rejected.
+    # CALL_INTRINSIC_2 serves exception-group and type-parameter metadata,
+    # which require objects the bounded integer runtime does not provide, so
+    # no selector is implemented here: selector 0 and every selector 1..5 are
+    # rejected explicitly. Two integer inputs are required before any reject.
+    if arg == 0:
+        raise ValueError('CALL_INTRINSIC_2 selector 0 is invalid')
+    if arg > 5:
+        raise ValueError('CALL_INTRINSIC_2 selector is out of range')
+    if len(state.stack) < 2:
+        raise ValueError('CPython operand stack underflow')
+    if state.stack[-2:] != ['int', 'int']:
+        raise ValueError('intrinsic requires two integer operands')
+    raise ValueError('no CALL_INTRINSIC_2 selector is implemented in the integer subset')
+    return 2
+
+
 def _return(state, opcode, arg):
     if arg != 0 or state.stack != ['int'] or state.pc + 2 != len(state.code):
         raise ValueError('RETURN_VALUE requires one value and must end the function')
@@ -180,6 +200,7 @@ _VALIDATORS = {
     LOAD_GLOBAL: _global,
     CALL: _call,
     CALL_INTRINSIC_1: _intrinsic1,
+    CALL_INTRINSIC_2: _intrinsic2,
     RETURN_VALUE: _return,
     NOP: _nop,
 }
