@@ -73,7 +73,7 @@ def tagged_stack_bundle(copy):
     return CPythonBundle((leaf,entry),((255,)*4,(0,255,255,255)),1)
 
 
-class ExportTests(unittest.TestCase):
+class NativeStackExportTests(unittest.TestCase):
     def test_stack_operations_preserve_chained_assignment_and_tags(self):
         source = 'def add(a,b): a=b=a+b; return a-b'
         namespace = {}; exec(source, namespace)
@@ -131,6 +131,9 @@ class ExportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'integer'):
                 CPythonImage(code).validate((0,255,255,255), 1, 8)
 
+
+
+class NativeArithmeticExportTests(unittest.TestCase):
     def test_small_constants_preserve_compiler_bytes_and_domain(self):
         for value in (0, 1, 254, 255):
             source = f'def add(a,b): return {value}'
@@ -221,6 +224,9 @@ class ExportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'integer operand'):
             CPythonImage(code).validate((0, 255, 255, 255), 1, 8)
 
+
+
+class NativeBundleExportTests(unittest.TestCase):
     def test_call_bundle_preserves_every_function_and_global_binding(self):
         bundle=compile_function(CALL_SOURCE,'entry')
         self.assertIsInstance(bundle,CPythonBundle)
@@ -253,6 +259,9 @@ class ExportTests(unittest.TestCase):
         for raw in variants:
             with self.subTest(raw=bytes(raw).hex()),self.assertRaises(ValueError):load_image(raw)
 
+
+
+class NativeImageExportTests(unittest.TestCase):
     def test_code_is_exact_cpython_output_with_caches(self):
         module = compile(SOURCE, "add.py", "exec", dont_inherit=True, optimize=0)
         code = next(value for value in module.co_consts if isinstance(value, types.CodeType))
@@ -321,6 +330,7 @@ class ExportTests(unittest.TestCase):
         for a,b in [(True,1),(0,1<<31)]:
             with self.assertRaises(ValueError):session.call(a,b)
         self.assertEqual(len(port.commands),before)
+
 
 
 @unittest.skipUnless(shutil.which('verilator'), 'requires Verilator')
