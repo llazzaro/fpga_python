@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+if ! command -v project-health >/dev/null 2>&1; then
+    echo 'pre-commit: project-health is required; make it available on PATH before committing.' >&2
+    exit 1
+fi
+
+repo_root=$(git rev-parse --show-toplevel)
+exec project-health check "$repo_root" --staged --fail-on-new --format console
