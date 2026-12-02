@@ -104,7 +104,7 @@ and differential tests against CPython, not just a decoder case.
 - [ ] `BUILD_STRING` (50) — [implementation issue #49](https://github.com/llazzaro/fpga_python/issues/49).
 - [ ] `BUILD_TUPLE` (51) — [implementation issue #50](https://github.com/llazzaro/fpga_python/issues/50).
 - [x] `CALL` (52) — Partial: `CALL 2`, two positional signed 32-bit integers, bundled Python functions only.
-- [ ] `CALL_INTRINSIC_1` (53) — [implementation issue #51](https://github.com/llazzaro/fpga_python/issues/51).
+- [x] `CALL_INTRINSIC_1` (53) — [implementation issue #51](https://github.com/llazzaro/fpga_python/issues/51). Dispatch rejects selector 0 and out-of-range selectors; selector 5 (`INTRINSIC_UNARY_POSITIVE`, identity on integers) is implemented.
 - [ ] `CALL_INTRINSIC_2` (54) — [implementation issue #52](https://github.com/llazzaro/fpga_python/issues/52).
 - [ ] `CALL_KW` (55) — [implementation issue #53](https://github.com/llazzaro/fpga_python/issues/53).
 - [ ] `COMPARE_OP` (56) — [implementation issue #54](https://github.com/llazzaro/fpga_python/issues/54).

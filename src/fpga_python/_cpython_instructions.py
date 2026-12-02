@@ -8,6 +8,7 @@ MAX_CODE_BYTES = 256
 RESUME, LOAD_FAST, LOAD_FAST_BORROW = 128, 84, 86
 LOAD_PAIR, LOAD_PAIR_OWNED, BINARY_OP, RETURN_VALUE, NOP = 87, 89, 44, 35, 27
 LOAD_GLOBAL, CALL = 92, 52
+CALL_INTRINSIC_1 = 53
 UNARY_NEGATIVE = 41
 LOAD_SMALL_INT = 94
 COPY, SWAP = 59, 117
@@ -126,6 +127,25 @@ def _call(state, opcode, arg):
     return 8
 
 
+def _intrinsic1(state, opcode, arg):
+    # arg is the pinned intrinsic selector. Selector 0 is invalid and values
+    # above the highest defined selector are unknown; both are rejected.
+    # Only selector 5 (INTRINSIC_UNARY_POSITIVE) is implemented in this
+    # bounded integer subset: it is the identity on an integer operand, so
+    # operand-stack depth is unchanged (one input, one result).
+    if arg == 0:
+        raise ValueError('CALL_INTRINSIC_1 selector 0 is invalid')
+    if arg > 11:
+        raise ValueError('CALL_INTRINSIC_1 selector is out of range')
+    if len(state.stack) < 1:
+        raise ValueError('CPython operand stack underflow')
+    if state.stack[-1] != 'int':
+        raise ValueError('intrinsic requires an integer operand')
+    if arg != 5:
+        raise ValueError('only INTRINSIC_UNARY_POSITIVE (selector 5) is implemented')
+    return 2
+
+
 def _return(state, opcode, arg):
     if arg != 0 or state.stack != ['int'] or state.pc + 2 != len(state.code):
         raise ValueError('RETURN_VALUE requires one value and must end the function')
@@ -159,6 +179,7 @@ _VALIDATORS = {
     BINARY_OP: _binary,
     LOAD_GLOBAL: _global,
     CALL: _call,
+    CALL_INTRINSIC_1: _intrinsic1,
     RETURN_VALUE: _return,
     NOP: _nop,
 }

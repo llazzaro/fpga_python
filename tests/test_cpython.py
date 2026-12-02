@@ -224,6 +224,36 @@ class NativeArithmeticExportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'integer operand'):
             CPythonImage(code).validate((0, 255, 255, 255), 1, 8)
 
+    def test_intrinsic1_compiler_emits_unary_positive_and_validates_selectors(self):
+        source = 'def add(a,b): return +a'
+        namespace = {}; exec(source, namespace)
+        image = compile_function(source, 'add')
+        self.assertEqual(image.code, namespace['add'].__code__.co_code)
+        self.assertEqual(load_image(image.to_bytes()), image)
+        self.assertIn(bytes([53, 5]), image.code)
+        for instruction in dis.get_instructions(namespace['add']):
+            if instruction.opname == 'CALL_INTRINSIC_1':
+                self.assertEqual(instruction.opcode, 53)
+                self.assertEqual(instruction.arg, 5)
+                self.assertEqual(image.code[instruction.offset + 2:instruction.offset + 2], bytes(0))
+        # A valid unary-positive image validates with an integer operand.
+        CPythonImage(bytes([128, 0, 86, 0, 53, 5, 35, 0])).validate()
+        # Selector 0 is invalid; selectors above the highest defined selector
+        # are unknown.
+        for selector in (0, 12, 255):
+            with self.subTest(selector=selector), self.assertRaisesRegex(ValueError, 'selector'):
+                CPythonImage(bytes([128, 0, 86, 0, 53, selector, 35, 0])).validate()
+        # Unimplemented in-range selectors are rejected.
+        for selector in (1, 2, 3, 4, 6, 7, 8, 9, 10, 11):
+            with self.subTest(selector=selector), self.assertRaisesRegex(ValueError, 'implemented'):
+                CPythonImage(bytes([128, 0, 86, 0, 53, selector, 35, 0])).validate()
+        # Underflow and non-integer tags are rejected.
+        with self.assertRaisesRegex(ValueError, 'underflow'):
+            CPythonImage(bytes([128, 0, 53, 5, 35, 0])).validate()
+        code = bytes([128, 0, 92, 1]) + bytes(8) + bytes([53, 5, 35, 0])
+        with self.assertRaisesRegex(ValueError, 'integer'):
+            CPythonImage(code).validate((0, 255, 255, 255), 1, 8)
+
 
 
 class NativeBundleExportTests(unittest.TestCase):
@@ -812,6 +842,58 @@ class NativeNegationSystemTests(NativeSystemCase):
             self.assertEqual((outputs, done[:2]), ([expected], (0, count)))
 
 
+class NativeIntrinsicSystemTests(NativeSystemCase):
+    def test_unary_positive_identity_repeated_calls_and_boundaries(self):
+        source = 'def add(a,b): return +a'
+        namespace = {}; exec(source, namespace)
+        function = namespace['add']
+        count = len(list(dis.get_instructions(function)))
+        values = [0, 1, -1, (1 << 31) - 1, -(1 << 31), -7, 12]
+        rng = random.Random(41)
+        values += [rng.randrange(-(1 << 31) + 1, 1 << 31) for _ in range(20)]
+        pairs = [(value, 19) for value in values]
+        actions = self.command(UPLOAD, 1, compile_function(source, 'add').to_bytes())
+        for seq, (a, b) in enumerate(pairs, 2):
+            actions += self.command(RUN, seq, struct.pack('<Iii', 100, a, b))
+        frames, _ = self.simulate(actions)
+        self.reply(frames, 1, UPLOAD)
+        for seq, (a, b) in enumerate(pairs, 2):
+            self.reply(frames, seq, RUN)
+            values_out, done = self.completion(frames, seq)
+            self.assertEqual((values_out, done[:2]), ([function(a, b)], (0, count)), (a, b))
+
+    def test_device_rejects_intrinsic_selectors_and_recovers(self):
+        cases = []
+        for code, status in (
+                # Selector 0 is invalid.
+                (bytes([128, 0, 86, 0, 53, 0, 35, 0]), 2),
+                # Selectors above the defined range are unknown.
+                (bytes([128, 0, 86, 0, 53, 12, 35, 0]), 2),
+                (bytes([128, 0, 86, 0, 53, 255, 35, 0]), 2),
+                # In-range but unimplemented selectors are unsupported.
+                (bytes([128, 0, 86, 0, 53, 1, 35, 0]), 2),
+                # One integer input is required.
+                (bytes([128, 0, 53, 5, 35, 0]), 4),
+                # LOAD_GLOBAL leaves FUNCTION/NULL; the intrinsic needs an int.
+                (bytes([128, 0, 92, 1]) + bytes(8) + bytes([53, 5, 35, 0]), 2),
+        ):
+            raw = struct.pack('<4sII', b'CP14', VERSION_WORD, len(code))
+            cases.append((raw + code + bytes(-len(code) % 8), status))
+        actions = []
+        for index, (raw, _) in enumerate(cases):
+            actions += self.command(UPLOAD, index * 2 + 1, raw)
+            actions += self.command(RUN, index * 2 + 2, struct.pack('<Iii', 100, 8, 3))
+        seq = len(cases) * 2 + 1
+        actions += self.command(RESET, seq)
+        actions += self.command(UPLOAD, seq + 1, compile_function('def add(a,b): return +a').to_bytes())
+        actions += self.command(RUN, seq + 2, struct.pack('<Iii', 100, 8, 3))
+        frames, _ = self.simulate(actions)
+        for index, (_, status) in enumerate(cases):
+            values, done = self.completion(frames, index * 2 + 2)
+            self.assertEqual((values, done[0]), ([], status), index)
+        values, done = self.completion(frames, seq + 2)
+        self.assertEqual((values, done[:2]), ([8], (0, 4)))
+
 
 class NativeCallSystemTests(NativeSystemCase):
     def test_real_call_repeated_arguments_one_upload(self):
@@ -1328,6 +1410,14 @@ endmodule
                     (RUN, struct.pack('<Iii', 100, (1 << 31) - 1, 19))]
         self.check_uart(commands, [0, 7, -((1 << 31) - 1)], [4, 4, 4])
 
+
+
+    def test_unary_intrinsic_through_uart_pins(self):
+        image = compile_function('def add(a,b): return +a').to_bytes()
+        commands = [(UPLOAD, image), (RUN, struct.pack('<Iii', 100, 41, 0)),
+                    (RUN, struct.pack('<Iii', 100, -7, 0)),
+                    (RUN, struct.pack('<Iii', 100, (1 << 31) - 1, 0))]
+        self.check_uart(commands, [41, -7, (1 << 31) - 1], [4, 4, 4])
 
 
 class NativeCallBoardTests(NativeBoardCase):

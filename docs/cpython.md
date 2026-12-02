@@ -67,8 +67,10 @@ Supported native instructions are `RESUME 0`, `NOP`, `LOAD_FAST`,
 `STORE_FAST`, `STORE_FAST_LOAD_FAST`, `STORE_FAST_STORE_FAST`, `COPY`, `SWAP`, `BINARY_OP 0` (addition),
 `BINARY_OP 5` (multiplication), `BINARY_OP 10` (subtraction), `UNARY_NEGATIVE`
 and `RETURN_VALUE`.
-Bundles additionally support statically resolved `LOAD_GLOBAL`
-and positional `CALL 2`. Export rejects unsupported operations, local slots, closures,
+Bundles additionally support statically resolved `LOAD_GLOBAL`,
+positional `CALL 2` and unary intrinsic `CALL_INTRINSIC_1 5`
+(`INTRINSIC_UNARY_POSITIVE`, identity on one integer operand).
+Export rejects unsupported operations, local slots, closures,
 generators/coroutines, malformed cache layout and invalid stack use. The FPGA
 independently checks opcode, local index, stack bounds, code bounds, arithmetic
 overflow and instruction budget. General Python objects, constant pools, imports,
