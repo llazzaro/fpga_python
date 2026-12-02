@@ -25,7 +25,7 @@ def wire_body(body):
 
 
 @unittest.skipUnless(shutil.which("verilator"), "Verilator is not installed")
-class SystemTests(unittest.TestCase):
+class SystemCase(unittest.TestCase):
     def command(self, kind, sequence, payload=b"", wait=10000):
         return [("send", encode_frame(Frame(kind, sequence, payload))), ("wait", wait)]
 
@@ -52,6 +52,9 @@ class SystemTests(unittest.TestCase):
         self.assertTrue(all(frame.kind == OUTPUT for frame in events[:-1]))
         return outputs, struct.unpack("<BQQ", events[-1].payload)
 
+
+
+class SystemExecutionTests(SystemCase):
     def test_two_programs_without_reconfiguration(self):
         def source(bound):
             return (f"total = 0\ni = 1\nwhile i < {bound}:\n"
@@ -85,33 +88,6 @@ class SystemTests(unittest.TestCase):
         outputs, completion = self.run_result(frames, 3)
         self.assertEqual(outputs, [])
         self.assertEqual(completion[:2], (int(Status.TIMEOUT), 0))
-
-    def test_invalid_uploads_invalidate_old_image(self):
-        image = compile_source("print(55)").to_bytes()
-        encoded = encode_frame(Frame(UPLOAD, 2, image))
-        corrupt = bytearray(encoded)
-        # Corrupt magic inside the escaped body, leaving header and CRC intact.
-        corrupt[7] ^= 1
-        malformed = struct.pack("<4sII", b"FPVM", 2, 1) + struct.pack("<II", 0, 0)
-        oversized = wire_body(struct.pack("<BBHH", 1, UPLOAD, 2, 2061) + b"x" * 2061)
-        invalid_cases = [
-            (bytes(corrupt), 5),
-            (encode_frame(Frame(UPLOAD, 2, b"bad")), 8),
-            (encode_frame(Frame(UPLOAD, 2, malformed)), 8),
-            (oversized, 4),
-            (encoded[:-5] + b"\x7e", 4),
-            (encoded[:20] + b"\x7d\x00\x7e", 1),
-        ]
-        for invalid, status in invalid_cases:
-            with self.subTest(status=status, invalid=invalid[:20]):
-                actions = self.command(UPLOAD, 1, image)
-                actions += [("send", invalid), ("wait", 10000)]
-                actions += self.command(RUN, 3, struct.pack("<I", 10))
-                frames, result = self.simulate(actions)
-                self.reply(frames, 1, UPLOAD)
-                self.reply(frames, 2, UPLOAD, status)
-                self.reply(frames, 3, RUN, 7)
-                self.assertEqual(result["image_valid"], 0)
 
     def test_runtime_invalid_opcode(self):
         image = struct.pack("<4sIIII", b"FPVM", 1, 1, 99, 0)
@@ -168,6 +144,36 @@ class SystemTests(unittest.TestCase):
                 self.assertEqual(outputs, fixture["outputs"])
                 self.assertEqual(completion[0], int(Status[fixture["status"]]))
 
+
+
+class SystemUploadTests(SystemCase):
+    def test_invalid_uploads_invalidate_old_image(self):
+        image = compile_source("print(55)").to_bytes()
+        encoded = encode_frame(Frame(UPLOAD, 2, image))
+        corrupt = bytearray(encoded)
+        # Corrupt magic inside the escaped body, leaving header and CRC intact.
+        corrupt[7] ^= 1
+        malformed = struct.pack("<4sII", b"FPVM", 2, 1) + struct.pack("<II", 0, 0)
+        oversized = wire_body(struct.pack("<BBHH", 1, UPLOAD, 2, 2061) + b"x" * 2061)
+        invalid_cases = [
+            (bytes(corrupt), 5),
+            (encode_frame(Frame(UPLOAD, 2, b"bad")), 8),
+            (encode_frame(Frame(UPLOAD, 2, malformed)), 8),
+            (oversized, 4),
+            (encoded[:-5] + b"\x7e", 4),
+            (encoded[:20] + b"\x7d\x00\x7e", 1),
+        ]
+        for invalid, status in invalid_cases:
+            with self.subTest(status=status, invalid=invalid[:20]):
+                actions = self.command(UPLOAD, 1, image)
+                actions += [("send", invalid), ("wait", 10000)]
+                actions += self.command(RUN, 3, struct.pack("<I", 10))
+                frames, result = self.simulate(actions)
+                self.reply(frames, 1, UPLOAD)
+                self.reply(frames, 2, UPLOAD, status)
+                self.reply(frames, 3, RUN, 7)
+                self.assertEqual(result["image_valid"], 0)
+
     def test_partial_timeout_and_uart_error_recovery(self):
         image = compile_source("print(55)").to_bytes()
         partial = encode_frame(Frame(UPLOAD, 2, image))[:20]
@@ -183,29 +189,6 @@ class SystemTests(unittest.TestCase):
                 self.reply(frames, 3, RUN, 7)
                 self.reply(frames, 4, RESET)
                 self.assertEqual(self.run_result(frames, 6)[0], [55])
-
-    def test_busy_and_reset_abort(self):
-        image = compile_source("i = 0\nwhile i < 1:\n i = i + 0").to_bytes()
-        actions = self.command(RUN, 1, struct.pack("<I", 100))
-        actions += self.command(UPLOAD, 2, image)
-        actions += self.command(RUN, 3, struct.pack("<I", 0xFFFFFFFF), wait=100)
-        actions += self.command(RUN, 4, struct.pack("<I", 10))
-        actions += self.command(UPLOAD, 5, image)
-        actions += self.command(GET_STATUS, 6)
-        actions += self.command(RESET, 7)
-        actions += self.command(GET_STATUS, 8)
-        actions += self.command(RUN, 9, struct.pack("<I", 100))
-        frames, result = self.simulate(actions)
-        self.reply(frames, 1, RUN, 7)
-        self.reply(frames, 4, RUN, 6)
-        self.reply(frames, 5, UPLOAD, 6)
-        self.assertEqual(struct.unpack("<BBBBIQQ", self.reply(frames, 6, GET_STATUS))[:2], (2, 1))
-        self.reply(frames, 7, RESET)
-        self.assertEqual(struct.unpack("<BBBBIQQ", self.reply(frames, 8, GET_STATUS)),
-                         (0, 0, 255, 0, 0, 0, 0))
-        self.reply(frames, 9, RUN, 7)
-        self.assertFalse(any(frame.kind == DONE and frame.sequence == 3 for frame in frames))
-        self.assertEqual(result["busy"], 0)
 
     def test_busy_upload_finishes_after_run(self):
         original = compile_source(
@@ -238,6 +221,32 @@ class SystemTests(unittest.TestCase):
         self.reply(frames, 4, GET_STATUS, 2)
         self.reply(frames, 5, RUN, 4)
         self.assertEqual(self.run_result(frames, 6)[0], [55])
+
+
+
+class SystemResetTests(SystemCase):
+    def test_busy_and_reset_abort(self):
+        image = compile_source("i = 0\nwhile i < 1:\n i = i + 0").to_bytes()
+        actions = self.command(RUN, 1, struct.pack("<I", 100))
+        actions += self.command(UPLOAD, 2, image)
+        actions += self.command(RUN, 3, struct.pack("<I", 0xFFFFFFFF), wait=100)
+        actions += self.command(RUN, 4, struct.pack("<I", 10))
+        actions += self.command(UPLOAD, 5, image)
+        actions += self.command(GET_STATUS, 6)
+        actions += self.command(RESET, 7)
+        actions += self.command(GET_STATUS, 8)
+        actions += self.command(RUN, 9, struct.pack("<I", 100))
+        frames, result = self.simulate(actions)
+        self.reply(frames, 1, RUN, 7)
+        self.reply(frames, 4, RUN, 6)
+        self.reply(frames, 5, UPLOAD, 6)
+        self.assertEqual(struct.unpack("<BBBBIQQ", self.reply(frames, 6, GET_STATUS))[:2], (2, 1))
+        self.reply(frames, 7, RESET)
+        self.assertEqual(struct.unpack("<BBBBIQQ", self.reply(frames, 8, GET_STATUS)),
+                         (0, 0, 255, 0, 0, 0, 0))
+        self.reply(frames, 9, RUN, 7)
+        self.assertFalse(any(frame.kind == DONE and frame.sequence == 3 for frame in frames))
+        self.assertEqual(result["busy"], 0)
 
     def test_reset_with_pending_output(self):
         image = compile_source("while 1 < 2:\n print(126)").to_bytes()
@@ -282,6 +291,7 @@ class SystemTests(unittest.TestCase):
         self.assertEqual(struct.unpack("<BBBBIQQ", self.reply(frames, 4, GET_STATUS)),
                          (0, 0, 255, 0, 0, 0, 0))
         self.assertEqual(result["busy"], 0)
+
 
 
 if __name__ == "__main__":
