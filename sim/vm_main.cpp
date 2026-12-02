@@ -29,8 +29,8 @@ static void tick(Vfpga_vm& vm) {
     vm.clk = 0; vm.eval();
 }
 
-static void run(Vfpga_vm& vm, const std::vector<unsigned char>& data,
-                uint32_t budget, uint32_t stalls) {
+static void load_program(Vfpga_vm& vm, const std::vector<unsigned char>& data,
+                uint32_t budget) {
     vm.start = 0; vm.load_we = 0; vm.out_ready = 0;
     vm.reset = 1; tick(vm); tick(vm);
     vm.reset = 0; tick(vm);
@@ -45,40 +45,91 @@ static void run(Vfpga_vm& vm, const std::vector<unsigned char>& data,
     }
     vm.load_we = 0;
     vm.start = 1; tick(vm); vm.start = 0;
-    std::vector<int32_t> output;
+}
+
+struct Output {
+    Vfpga_vm& vm;
+    std::vector<int32_t> values;
     bool pending = false, held = false;
     uint32_t remaining = 0, held_data = 0;
+
+    explicit Output(Vfpga_vm& core) : vm(core) {}
+
+    void check_stability() const {
+        if (held && (!vm.out_valid || vm.out_data != held_data))
+            throw std::runtime_error("output valid/data changed under backpressure");
+    }
+
+    void begin_stall(uint32_t stalls) {
+        if (vm.out_valid && !pending) {
+            pending = true;
+            remaining = stalls;
+        }
+    }
+
+    void sample(uint32_t stalls) {
+        check_stability();
+        begin_stall(stalls);
+        vm.out_ready = pending && remaining == 0;
+        held = vm.out_valid && !vm.out_ready;
+        if (held) held_data = vm.out_data;
+        if (vm.out_valid && vm.out_ready) {
+            values.push_back(static_cast<int32_t>(vm.out_data));
+            pending = false;
+        } else if (pending && remaining) {
+            --remaining;
+        }
+    }
+};
+
+static void report(const Vfpga_vm& vm, const Output& output) {
+    std::cout << "{\"outputs\":[";
+    for (size_t i = 0; i < output.values.size(); ++i) {
+        if (i) std::cout << ',';
+        std::cout << output.values[i];
+    }
+    std::cout << "],\"status\":" << unsigned(vm.status)
+              << ",\"instructions\":" << vm.instruction_count
+              << ",\"pc\":" << vm.pc << ",\"cycles\":" << vm.cycle_count << '}';
+}
+
+static void run(Vfpga_vm& vm, const std::vector<unsigned char>& data,
+                uint32_t budget, uint32_t stalls) {
+    load_program(vm, data, budget);
+    Output output(vm);
     const uint64_t limit = (uint64_t(budget) + 1) * (uint64_t(stalls) + 16) + 100;
     uint64_t clocks = 0;
     while (!vm.done) {
         if (++clocks > limit)
             throw std::runtime_error("RTL exceeded harness cycle bound");
-        if (held && (!vm.out_valid || vm.out_data != held_data))
-            throw std::runtime_error("output valid/data changed under backpressure");
-        if (vm.out_valid && !pending) {
-            pending = true;
-            remaining = stalls;
-        }
-        vm.out_ready = pending && remaining == 0;
-        held = vm.out_valid && !vm.out_ready;
-        if (held) held_data = vm.out_data;
-        if (vm.out_valid && vm.out_ready) {
-            output.push_back(static_cast<int32_t>(vm.out_data));
-            pending = false;
-        } else if (pending && remaining) {
-            --remaining;
-        }
+        output.sample(stalls);
         tick(vm);
     }
-    if (held) throw std::runtime_error("RTL completed with a stalled output");
-    std::cout << "{\"outputs\":[";
-    for (size_t i = 0; i < output.size(); ++i) {
+    if (output.held) throw std::runtime_error("RTL completed with a stalled output");
+    report(vm, output);
+}
+
+
+static std::vector<unsigned char> read_image(const char* path) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) throw std::runtime_error("cannot open image");
+    std::vector<unsigned char> data((std::istreambuf_iterator<char>(input)), {});
+    if (data.size() < 12 || std::string(data.begin(), data.begin() + 4) != "FPVM" ||
+        word(data, 4) != 1 || word(data, 8) < 1 || word(data, 8) > 256 ||
+        data.size() != 12 + word(data, 8) * 8)
+        throw std::runtime_error("invalid FPVM image header or length");
+    return data;
+}
+
+static void run_repeated(Vfpga_vm& vm, const std::vector<unsigned char>& data,
+                     uint32_t budget, uint32_t stalls, uint32_t repeat) {
+    if (repeat > 1) std::cout << "{\"runs\":[";
+    for (uint32_t i = 0; i < repeat; ++i) {
         if (i) std::cout << ',';
-        std::cout << output[i];
+        run(vm, data, budget, stalls);
     }
-    std::cout << "],\"status\":" << unsigned(vm.status)
-              << ",\"instructions\":" << vm.instruction_count
-              << ",\"pc\":" << vm.pc << ",\"cycles\":" << vm.cycle_count << '}';
+    if (repeat > 1) std::cout << "]}";
+    std::cout << '\n';
 }
 
 int main(int argc, char** argv) {
@@ -86,21 +137,9 @@ int main(int argc, char** argv) {
         if (argc != 5) throw std::runtime_error("usage: vm_sim IMAGE BUDGET STALL_CYCLES REPEAT");
         const auto budget = number(argv[2]), stalls = number(argv[3]), repeat = number(argv[4]);
         if (!repeat) throw std::runtime_error("repeat must be positive");
-        std::ifstream input(argv[1], std::ios::binary);
-        if (!input) throw std::runtime_error("cannot open image");
-        std::vector<unsigned char> data((std::istreambuf_iterator<char>(input)), {});
-        if (data.size() < 12 || std::string(data.begin(), data.begin() + 4) != "FPVM" ||
-            word(data, 4) != 1 || word(data, 8) < 1 || word(data, 8) > 256 ||
-            data.size() != 12 + word(data, 8) * 8)
-            throw std::runtime_error("invalid FPVM image header or length");
+        const auto data = read_image(argv[1]);
         Vfpga_vm vm;
-        if (repeat > 1) std::cout << "{\"runs\":[";
-        for (uint32_t i = 0; i < repeat; ++i) {
-            if (i) std::cout << ',';
-            run(vm, data, budget, stalls);
-        }
-        if (repeat > 1) std::cout << "]}";
-        std::cout << '\n';
+        run_repeated(vm, data, budget, stalls, repeat);
         vm.final();
         return 0;
     } catch (const std::exception& error) {
