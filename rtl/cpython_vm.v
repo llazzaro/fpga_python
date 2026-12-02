@@ -29,7 +29,12 @@ module cpython_vm (
                CALL_INTRINSIC_2=8'd54, UNARY_NEGATIVE=8'd41, LOAD_SMALL_INT=8'd94,
                STORE_FAST=8'd112, STORE_FAST_LOAD_FAST=8'd113, STORE_FAST_STORE_FAST=8'd114,
                COPY=8'd59, SWAP=8'd117;
-    localparam INTEGER=2'd0, FUNCTION=2'd1, NULL_VALUE=2'd2;
+    // Tagged operand stack: each entry pairs a 32-bit value with a 3-bit type
+    // tag. INTEGER/FUNCTION/NULL_VALUE are the original CP14/CF14 tags; tag
+    // values 3 (BOOL) and 4 (NONE) extend the domain so True/1, None and the
+    // call-NULL sentinel remain distinct through COPY/SWAP, while integer
+    // arithmetic rejects them. Any tag above NONE is invalid.
+    localparam INTEGER=3'd0, FUNCTION=3'd1, NULL_VALUE=3'd2, NONE=3'd4;
     (* ram_style = "block" *) reg [63:0] code_memory [0:255];
     reg [63:0] code_line;
     reg [7:0] opcode;
@@ -38,7 +43,7 @@ module cpython_vm (
     reg [31:0] budget;
     reg signed [31:0] locals0, locals1;
     reg signed [31:0] stack [0:31];
-    reg [1:0] stack_type [0:31];
+    reg [2:0] stack_type [0:31];
     reg [3:0] sp;
     reg [1:0] frame_level, current_function;
     reg bundle_active;
@@ -67,7 +72,7 @@ module cpython_vm (
     wire [7:0] fetch_line_address = code_base_line + {3'd0,pc[7:3]};
     wire [1:0] directory_load_index = load_addr[1:0] - 2'd1;
     reg signed [31:0] left_value, right_value, callable_value;
-    reg [1:0] left_type, right_type, callable_type, self_type;
+    reg [2:0] left_type, right_type, callable_type, self_type;
     wire signed [32:0] sum = {left_value[31],left_value} + {right_value[31],right_value};
     wire signed [32:0] negative = -$signed({right_value[31],right_value});
     reg [31:0] globals_map;
@@ -93,7 +98,7 @@ module cpython_vm (
     wire [4:0] indexed_stack = {frame_level,indexed_slot};
     reg [4:0] decoded_stack_index;
     reg signed [31:0] decoded_stack_value;
-    reg [1:0] decoded_stack_type;
+    reg [2:0] decoded_stack_type;
     reg [63:0] product, multiplicand;
     reg [31:0] multiplier;
     reg [4:0] multiply_bit;
@@ -234,8 +239,8 @@ module cpython_vm (
                             else if (fetched_operand > {4'd0,sp}) decoded_fault <= STACK_UNDERFLOW;
                             else if (fetched_instruction[7:0] == COPY && sp == stack_limit)
                                 decoded_fault <= STACK_OVERFLOW;
-                            else if (stack_type[indexed_stack] > NULL_VALUE ||
-                                     (fetched_instruction[7:0] == SWAP && right_type > NULL_VALUE))
+                            else if (stack_type[indexed_stack] > NONE ||
+                                     (fetched_instruction[7:0] == SWAP && right_type > NONE))
                                 decoded_fault <= INVALID_OPCODE;
                         end
                         UNARY_NEGATIVE: begin

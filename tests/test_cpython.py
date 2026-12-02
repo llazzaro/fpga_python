@@ -16,6 +16,9 @@ from unittest.mock import patch
 from fpga_python.cli import main
 from fpga_python.cpython import (CPythonImage, CPythonBundle, compile_function,
                                  compile_module, load_image, integer_argument, VERSION_WORD)
+from fpga_python._cpython_instructions import (
+    BINARY_OP, COPY, SWAP, TAG_BOOL, TAG_INT, TAG_NONE, _binary, _stack, _Validation,
+)
 from fpga_python.transport import Decoder, Frame, encode_frame, RESET, UPLOAD, RUN, REPLY, OUTPUT, DONE
 from sim.run_system import run_actions
 
@@ -102,6 +105,32 @@ class NativeStackExportTests(unittest.TestCase):
             code=bytes([128,0,92,1])+bytes(8)+moves+bytes([112,0,35,0])
             with self.assertRaisesRegex(ValueError,'integer'):
                 CPythonImage(code).validate((0,255,255,255),1,8)
+
+    def test_bool_none_tags_preserved_by_stack_ops_and_rejected_by_arithmetic(self):
+        # BOOL and NONE are valid value tags that COPY/SWAP preserve but integer
+        # arithmetic rejects, mirroring the RTL tag domain. No supported opcode
+        # pushes them yet, so the validator state is built directly here.
+        def state_with(tags):
+            state = _Validation(b'', None, 0, 4)
+            state.stack = list(tags)
+            return state
+
+        # COPY preserves a BOOL tag and a NONE tag.
+        state = state_with([TAG_INT, TAG_BOOL])
+        _stack(state, COPY, 1)
+        self.assertEqual(state.stack, [TAG_INT, TAG_BOOL, TAG_BOOL])
+        state = state_with([TAG_INT, TAG_NONE])
+        _stack(state, COPY, 1)
+        self.assertEqual(state.stack, [TAG_INT, TAG_NONE, TAG_NONE])
+        # SWAP exchanges tags positionally.
+        state = state_with([TAG_BOOL, TAG_INT])
+        _stack(state, SWAP, 2)
+        self.assertEqual(state.stack, [TAG_INT, TAG_BOOL])
+        # Integer arithmetic rejects BOOL and None operands.
+        for bad in ((TAG_BOOL, TAG_INT), (TAG_INT, TAG_NONE), (TAG_NONE, TAG_BOOL)):
+            state = state_with(list(bad))
+            with self.subTest(operands=bad), self.assertRaisesRegex(ValueError, 'integer operands'):
+                _binary(state, BINARY_OP, 0)
 
     def test_local_stores_preserve_compiler_bytes_and_native_aliases(self):
         seen = set()
@@ -1234,7 +1263,7 @@ class NativeStackBoardTests(NativeBoardCase):
     def test_stack_faults_are_atomic_and_reset_aborts_stack_operations(self):
         cases=[(59,0,3,0,0,3),(117,1,3,0,0,3),(59,4,3,0,0,4),
                (117,255,3,0,0,4),(59,4,4,0,0,5),
-               (59,1,3,0,3,2),(117,2,3,3,0,2),(117,2,3,0,3,2)]
+               (59,1,3,0,5,2),(117,2,3,5,0,2),(117,2,3,0,5,2)]
         checks=[]
         for opcode,arg,depth,left_tag,right_tag,status in cases:
             line=int.from_bytes(bytes([128,0,89,1,89,1,opcode,arg]),'little')
@@ -1243,13 +1272,13 @@ class NativeStackBoardTests(NativeBoardCase):
  load_we=1;load_opcode=32'h{line & 0xffffffff:08x};load_operand=32'h{line >> 32:08x};
  @(negedge clk);load_we=0;start=1;@(negedge clk);start=0;
  wait(dut.state==dut.DECODE && pc==6);@(negedge clk);
- dut.sp=4'd{depth};dut.stack_type[1]=2'd{left_tag};
- dut.stack_type[2]=2'd{right_tag};dut.right_type=2'd{right_tag};
+ dut.sp=4'd{depth};dut.stack_type[1]=3'd{left_tag};
+ dut.stack_type[2]=3'd{right_tag};dut.right_type=3'd{right_tag};
  wait(done);@(negedge clk);
  if(status!=4'd{status} || out_valid || dut.locals0!=8 || dut.locals1!=3 ||
     dut.sp!=4'd{depth} || dut.stack[0]!=8 || dut.stack[1]!=3 ||
     dut.stack[2]!=8 || dut.stack[3]!=3 || dut.stack_type[0]!=0 ||
-    dut.stack_type[1]!=2'd{left_tag} || dut.stack_type[2]!=2'd{right_tag} || dut.stack_type[3]!=0)
+    dut.stack_type[1]!=3'd{left_tag} || dut.stack_type[2]!=3'd{right_tag} || dut.stack_type[3]!=0)
   $fatal(1,"stack fault changed state: opcode {opcode}, depth {arg}");
 """)
         for opcode in (59,117):
@@ -1293,6 +1322,64 @@ endmodule
             result=subprocess.run(['vvp',str(executable)],capture_output=True,text=True,timeout=10)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
+    def test_copy_swap_preserve_bool_none_tags(self):
+        # BOOL (3) and NONE (4) are valid value tags: COPY/SWAP must not reject
+        # them as INVALID_OPCODE and must preserve the copied/swapped entry's
+        # value and tag. The 8-byte image runs off its end after COPY/SWAP, so
+        # finishing with a status other than INVALID_OPCODE plus a preserved tag
+        # demonstrates the distinction (True/1/None/call-NULL tags stay distinct;
+        # integer arithmetic, covered separately, still rejects non-INTEGER tags).
+        cases = [
+            # opcode, arg, depth, source_tag, source_index, target_index, target_tag
+            (59, 1, 3, 3, 2, 3, 3),   # COPY 1: stack[-1] BOOL tag -> stack[3] BOOL tag
+            (59, 1, 3, 4, 2, 3, 4),   # COPY 1: stack[-1] NONE tag -> stack[3] NONE tag
+            (117, 2, 3, 3, 1, 2, 3),  # SWAP 2: stack[-2] BOOL tag -> stack[-1] BOOL tag
+            (117, 2, 3, 4, 1, 2, 4),  # SWAP 2: stack[-2] NONE tag -> stack[-1] NONE tag
+        ]
+        checks = []
+        for opcode, arg, depth, source_tag, source_index, target_index, target_tag in cases:
+            line = int.from_bytes(bytes([128, 0, 89, 1, 89, 1, opcode, arg]), 'little')
+            checks.append(f"""
+ reset=1;@(negedge clk);reset=0;
+ load_we=1;load_opcode=32'h{line & 0xffffffff:08x};load_operand=32'h{line >> 32:08x};
+ @(negedge clk);load_we=0;start=1;@(negedge clk);start=0;
+ wait(dut.state==dut.DECODE && pc==6);@(negedge clk);
+ dut.sp=4'd{depth};
+ dut.stack[0]=32'd3; dut.stack[1]=32'd3; dut.stack[2]=32'd3; dut.stack[3]=32'd3;
+ dut.stack_type[0]=3'd0; dut.stack_type[1]=3'd0; dut.stack_type[2]=3'd0; dut.stack_type[3]=3'd0;
+ dut.stack_type[{source_index}]=3'd{source_tag};
+ wait(done);@(negedge clk);
+ if(dut.status==4'd2 || dut.out_valid || dut.locals0!=3 || dut.locals1!=3 ||
+    dut.stack[{target_index}]!=32'd3 || dut.stack_type[{target_index}]!=3'd{target_tag})
+  $fatal(1,"BOOL/NONE tag not preserved by opcode {opcode}, arg {arg}, source tag {source_tag}");
+""")
+        bench = '''
+`timescale 1ns/1ps
+module copy_swap_tag_test;
+reg clk=0,reset=1,start=0,load_we=0;
+reg [31:0] load_opcode=0,load_operand=0;
+wire out_valid,busy,done;wire signed [31:0] out_data;
+wire [3:0] status;wire [31:0] instructions,cycles;wire [8:0] pc;
+always #5 clk=~clk;
+cpython_vm dut(clk,reset,start,load_we,8'd0,load_opcode,load_operand,
+ 9'd8,32'd100,1'b0,32'd3,32'd3,1'b1,out_valid,out_data,busy,done,status,instructions,cycles,pc);
+initial begin
+ repeat(3) @(negedge clk);
+ CHECKS
+ $finish;
+end
+initial begin #100000; $fatal(1,"copy/swap tag test timed out");end
+endmodule
+'''.replace('CHECKS','\n'.join(checks))
+        with tempfile.TemporaryDirectory() as directory:
+            testbench=Path(directory)/'test.v';testbench.write_text(bench)
+            executable=Path(directory)/'sim'
+            subprocess.run(['iverilog','-g2001','-Wall','-s','copy_swap_tag_test','-o',str(executable),
+                            str(testbench),str(ROOT/'rtl/cpython_vm.v')],
+                           capture_output=True,text=True,check=True)
+            result=subprocess.run(['vvp',str(executable)],capture_output=True,text=True,timeout=10)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
     def test_chained_assignment_and_tagged_stack_calls_through_uart_pins(self):
         image=compile_function('def add(a,b): a=b=a+b; return a+b').to_bytes()
         self.check_uart([(UPLOAD,image),(RUN,struct.pack('<Iii',100,8,3)),
@@ -1318,7 +1405,7 @@ class NativeLocalBoardTests(NativeBoardCase):
  load_we=1;load_opcode=32'h{line & 0xffffffff:08x};load_operand=32'h{line >> 32:08x};
  @(negedge clk);load_we=0;start=1;@(negedge clk);start=0;
  wait(dut.state==dut.DECODE && pc==4);@(negedge clk);
- dut.sp=4'd{depth};dut.right_type=2'd{right_tag};dut.left_type=2'd{left_tag};
+ dut.sp=4'd{depth};dut.right_type=3'd{right_tag};dut.left_type=3'd{left_tag};
  wait(done);@(negedge clk);
  if(status!=4'd{status} || out_valid || dut.locals0!=8 || dut.locals1!=3 ||
     dut.sp!=4'd{depth} || dut.stack[0]!=8 || dut.stack[1]!=3 ||

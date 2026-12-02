@@ -459,6 +459,16 @@ small fixed capacities are much narrower than a general runtime.
 - [ ] Implement numeric, sequence, mapping, buffer, iterator, and callable
   protocols, including reflected/in-place operators and `NotImplemented`.
 
+The operand-stack value-tag domain distinguishes five tags: `INTEGER`
+(arguments, constants, loaded locals, arithmetic results), `FUNCTION`
+(a `LOAD_GLOBAL` reference), `NULL_VALUE` (the call-NULL sentinel), `BOOL`
+(`True`/`False`) and `NONE` (the `None` singleton). `COPY` and `SWAP` move
+the value and its tag atomically, so all five tags retain their identity;
+integer arithmetic, stores and returns require `INTEGER` tags and fault on
+BOOL/NONE/FUNCTION/NULL_VALUE operands. No supported opcode produces BOOL or
+NONE values yet, and heap allocation, generic types, truth-conversion opcodes
+and an object-return UART format remain out of scope (see issue #155).
+
 ### Exceptions and execution features
 
 - [ ] Implement Python exception objects, raising, matching, chaining,

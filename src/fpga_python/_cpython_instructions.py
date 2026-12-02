@@ -15,6 +15,19 @@ LOAD_SMALL_INT = 94
 COPY, SWAP = 59, 117
 STORE_FAST, STORE_FAST_LOAD_FAST, STORE_FAST_STORE_FAST = 112, 113, 114
 
+# Operand-stack value tags. INTEGER/FUNCTION/NULL_VALUE are the original
+# CP14/CF14 tags; BOOL and NONE extend the domain so True/1, None and the
+# call-NULL sentinel stay distinct through COPY/SWAP while integer arithmetic
+# rejects them. Tags are only ever produced by supported opcodes today
+# (INTEGER by loads/constants/arithmetic, FUNCTION/NULL_VALUE by LOAD_GLOBAL);
+# BOOL and NONE are defined here so future instructions (for example
+# COMPARE_OP or LOAD_CONST) can push them without changing the encoding.
+TAG_INT = 'int'
+TAG_BOOL = 'bool'
+TAG_NONE = 'none'
+TAG_FUNCTION = 'function'
+TAG_NULL = 'null'
+
 
 @dataclass
 class _Validation:
@@ -34,21 +47,21 @@ def _resume(state, opcode, arg):
 
 
 def _small_int(state, opcode, arg):
-    state.stack.append('int')
+    state.stack.append(TAG_INT)
     return 2
 
 
 def _local(state, opcode, arg):
     if arg > 1:
         raise ValueError('only the two argument locals are supported')
-    state.stack.append('int')
+    state.stack.append(TAG_INT)
     return 2
 
 
 def _pair(state, opcode, arg):
     if arg >> 4 > 1 or arg & 15 > 1:
         raise ValueError('fused load refers to an unsupported local')
-    state.stack.extend(('int', 'int'))
+    state.stack.extend((TAG_INT, TAG_INT))
     return 2
 
 
@@ -62,7 +75,7 @@ def _store(state, opcode, arg):
     count = 2 if opcode == STORE_FAST_STORE_FAST else 1
     if len(state.stack) < count:
         raise ValueError('CPython operand stack underflow')
-    if any((tag != 'int' for tag in state.stack[-count:])):
+    if any((tag != TAG_INT for tag in state.stack[-count:])):
         raise ValueError('local stores require integer operands')
     if opcode != STORE_FAST_LOAD_FAST:
         del state.stack[-count:]
@@ -88,7 +101,7 @@ def _negative(state, opcode, arg):
         raise ValueError('UNARY_NEGATIVE requires a zero operand')
     if not state.stack:
         raise ValueError('CPython operand stack underflow')
-    if state.stack[-1] != 'int':
+    if state.stack[-1] != TAG_INT:
         raise ValueError('negation requires an integer operand')
     return 2
 
@@ -98,11 +111,11 @@ def _binary(state, opcode, arg):
         raise ValueError('only BINARY_OP 0 (+), 5 (*) and 10 (-) are supported')
     if len(state.stack) < 2:
         raise ValueError('CPython operand stack underflow')
-    if state.stack[-2:] != ['int', 'int']:
+    if state.stack[-2:] != [TAG_INT, TAG_INT]:
         raise ValueError('binary arithmetic requires integer operands')
     if state.code[state.pc + 2:state.pc + 12] != bytes(10):
         raise ValueError('BINARY_OP requires five unspecialized CACHE entries')
-    state.stack[-2:] = ['int']
+    state.stack[-2:] = [TAG_INT]
     return 12
 
 
@@ -113,18 +126,18 @@ def _global(state, opcode, arg):
         raise ValueError('LOAD_GLOBAL requires a statically resolved Python function and NULL')
     if state.code[state.pc + 2:state.pc + 10] != bytes(8):
         raise ValueError('LOAD_GLOBAL requires four unspecialized CACHE entries')
-    state.stack.extend(('function', 'null'))
+    state.stack.extend((TAG_FUNCTION, TAG_NULL))
     return 10
 
 
 def _call(state, opcode, arg):
     if arg != 2:
         raise ValueError('only CALL 2 with two positional integers is supported')
-    if len(state.stack) < 4 or state.stack[-4:] != ['function', 'null', 'int', 'int']:
+    if len(state.stack) < 4 or state.stack[-4:] != [TAG_FUNCTION, TAG_NULL, TAG_INT, TAG_INT]:
         raise ValueError('CALL requires function, NULL, and two integer arguments')
     if state.code[state.pc + 2:state.pc + 8] != bytes(6):
         raise ValueError('CALL requires three unspecialized CACHE entries')
-    state.stack[-4:] = ['int']
+    state.stack[-4:] = [TAG_INT]
     return 8
 
 
@@ -140,7 +153,7 @@ def _intrinsic1(state, opcode, arg):
         raise ValueError('CALL_INTRINSIC_1 selector is out of range')
     if len(state.stack) < 1:
         raise ValueError('CPython operand stack underflow')
-    if state.stack[-1] != 'int':
+    if state.stack[-1] != TAG_INT:
         raise ValueError('intrinsic requires an integer operand')
     if arg != 5:
         raise ValueError('only INTRINSIC_UNARY_POSITIVE (selector 5) is implemented')
@@ -160,14 +173,14 @@ def _intrinsic2(state, opcode, arg):
         raise ValueError('CALL_INTRINSIC_2 selector is out of range')
     if len(state.stack) < 2:
         raise ValueError('CPython operand stack underflow')
-    if state.stack[-2:] != ['int', 'int']:
+    if state.stack[-2:] != [TAG_INT, TAG_INT]:
         raise ValueError('intrinsic requires two integer operands')
     raise ValueError('no CALL_INTRINSIC_2 selector is implemented in the integer subset')
     return 2
 
 
 def _return(state, opcode, arg):
-    if arg != 0 or state.stack != ['int'] or state.pc + 2 != len(state.code):
+    if arg != 0 or state.stack != [TAG_INT] or state.pc + 2 != len(state.code):
         raise ValueError('RETURN_VALUE requires one value and must end the function')
     return 0
 

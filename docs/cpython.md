@@ -85,20 +85,28 @@ uploads it and displays the FPGA's returned integer.
 
 ## Tagged stack copies and swaps
 
-`COPY` (59) duplicates the entry at one-based depth `oparg` (1 is TOS).
-`SWAP` (117) exchanges TOS with the indexed entry and requires depth at
-least 2, matching the pinned runtime. Both move the value and its tag
-atomically; INTEGER, FUNCTION and NULL all retain their identity. A copied
-or swapped FUNCTION/NULL cannot be stored to an integer local or used as
-an arithmetic operand. General Python object ownership is out of scope.
+Each operand-stack entry pairs a 32-bit value with a value tag. The tag
+domain is INTEGER (arguments, small constants, loaded locals, arithmetic
+results), FUNCTION (a `LOAD_GLOBAL` function reference), NULL_VALUE (the
+`LOAD_GLOBAL` call-NULL sentinel), BOOL (`True`/`False`) and NONE (the
+`None` singleton). `COPY` (59) duplicates the entry at one-based depth
+`oparg` (1 is TOS). `SWAP` (117) exchanges TOS with the indexed entry and
+requires depth at least 2, matching the pinned runtime. Both move the value
+and its tag atomically, so INTEGER, FUNCTION, NULL_VALUE, BOOL and NONE all
+retain their distinct identity. A copied or swapped non-INTEGER tag cannot be
+stored to an integer local or used as an arithmetic operand; integer
+arithmetic (`BINARY_OP`, `UNARY_NEGATIVE`, `CALL_INTRINSIC_1`, `CALL_INTRINSIC_2`,
+`RETURN_VALUE`, stores) requires INTEGER tags and faults `INVALID_OPCODE`
+otherwise. General Python object ownership is out of scope, and no opcode in
+this task produces BOOL or NONE values.
 
 The host and FPGA check the minimum depth, accessible current-frame depth
 and COPY capacity before writing. Hardware reports `INVALID_ADDRESS` for
 zero depth (also depth 1 for SWAP), `STACK_UNDERFLOW` for a depth beyond SP,
 and `STACK_OVERFLOW` for COPY on a full frame, in that priority order.
-Unknown internal tags fault as `INVALID_OPCODE`. Indexed slot arithmetic
-cannot cross a frame boundary; faults leave stack values, tags and locals
-unchanged. Reset cancels pending stack writes in DECODE or EXECUTE.
+Unknown internal tags (above NONE) fault as `INVALID_OPCODE`. Indexed slot
+arithmetic cannot cross a frame boundary; faults leave stack values, tags and
+locals unchanged. Reset cancels pending stack writes in DECODE or EXECUTE.
 `def add(a,b): a=b=a+b; return a+b` now runs its unchanged COPY and fused
 store instructions. Bundled calls also preserve copied function/NULL pairs.
 
