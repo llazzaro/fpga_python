@@ -1038,7 +1038,59 @@ class NativeLoaderSystemTests(NativeSystemCase):
 
 
 @unittest.skipUnless(shutil.which('iverilog') and shutil.which('vvp'), 'requires Icarus Verilog')
-class NativeBoardTests(unittest.TestCase):
+class NativeBoardCase(unittest.TestCase):
+    def check_uart(self,commands,expected,counts):
+        bench='''
+`timescale 1ns/1ps
+module native_board_test;
+reg clk=0, button=1, rx=1;
+wire tx; wire [3:0] led;
+wire [7:0] received; wire valid, framing_error;
+always #5 clk=~clk;
+atlys_cpython #(1843200,115200) dut(clk,button,rx,tx,led);
+defparam dut.conditioning.DEBOUNCE_TICKS=8;
+uart_rx #(1843200,115200) monitor(clk,button,tx,received,valid,framing_error);
+always @(posedge clk) begin
+ if(valid) $display("BYTE %02x",received);
+ if(framing_error) $fatal(1,"UART framing error");
+end
+task send;
+ input [7:0] data; integer b;
+ begin
+  rx=0; repeat(16) @(negedge clk);
+  for(b=0;b<8;b=b+1) begin rx=data[b];repeat(16) @(negedge clk);end
+  rx=1;repeat(16) @(negedge clk);
+ end
+endtask
+initial begin
+ repeat(12) @(negedge clk);button=0;repeat(20) @(negedge clk);
+ STIMULUS
+ repeat(20000) @(negedge clk);
+ if(led!==4'b0101) $fatal(1,"unexpected LEDs %b",led);
+ $finish;
+end
+endmodule
+'''.replace('STIMULUS', _uart_stimulus(commands))
+        sources=['boards/atlys/atlys_cpython.v','boards/atlys/reset_conditioner.v',
+                 'rtl/uart_rx.v','rtl/uart_tx.v','rtl/serial_loader.v',
+                 'rtl/cpython_vm.v','rtl/cpython_system.v']
+        with tempfile.TemporaryDirectory() as directory:
+            testbench=Path(directory)/'test.v';testbench.write_text(bench)
+            executable=Path(directory)/'sim'
+            subprocess.run(['iverilog','-g2001','-Wall','-s','native_board_test','-o',str(executable),
+                            str(testbench),*(str(ROOT/name) for name in sources)],
+                           capture_output=True,text=True,check=True)
+            result=subprocess.run(['vvp',str(executable)],capture_output=True,text=True,check=True,timeout=30)
+        data = _uart_bytes(result.stdout)
+        decoder=Decoder();frames=decoder.feed(data)
+        self.assertEqual(decoder.errors,0)
+        self.assertEqual([struct.unpack('<i',f.payload)[0] for f in frames if f.kind==OUTPUT],expected)
+        completed=[struct.unpack('<BQQ',f.payload)[:2] for f in frames if f.kind==DONE]
+        self.assertEqual(completed,[(0,count) for count in counts])
+
+
+
+class NativeStackBoardTests(NativeBoardCase):
     def test_stack_faults_are_atomic_and_reset_aborts_stack_operations(self):
         cases=[(59,0,3,0,0,3),(117,1,3,0,0,3),(59,4,3,0,0,4),
                (117,255,3,0,0,4),(59,4,4,0,0,5),
@@ -1108,6 +1160,9 @@ endmodule
         bundle=tagged_stack_bundle(True).to_bytes()
         self.check_uart([(UPLOAD,bundle),(RUN,struct.pack('<Iii',100,8,3))],[2],[17])
 
+
+
+class NativeLocalBoardTests(NativeBoardCase):
     def test_store_faults_leave_locals_and_stack_unchanged(self):
         cases = []
         for opcode in (112,113,114):
@@ -1162,6 +1217,9 @@ endmodule
         self.check_uart([(UPLOAD,image),(RUN,struct.pack('<Iii',100,8,3)),
                          (RUN,struct.pack('<Iii',100,-7,12))], [-5,19], [6,6])
 
+
+
+class NativeArithmeticBoardTests(NativeBoardCase):
     def test_small_constants_through_uart_pins(self):
         image = compile_function('def add(a,b): return a+1').to_bytes()
         commands = [(UPLOAD, image), (RUN, struct.pack('<Iii', 100, 41, 0)),
@@ -1270,6 +1328,9 @@ endmodule
                     (RUN, struct.pack('<Iii', 100, (1 << 31) - 1, 19))]
         self.check_uart(commands, [0, 7, -((1 << 31) - 1)], [4, 4, 4])
 
+
+
+class NativeCallBoardTests(NativeBoardCase):
     def test_native_code_and_runtime_args_through_uart_pins(self):
         image=compile_function(SOURCE).to_bytes()
         commands=[(UPLOAD,image),(RUN,struct.pack('<Iii',100,20,22)),
@@ -1284,54 +1345,6 @@ endmodule
                   (RUN,struct.pack('<Iii',1000,125,126))]
         self.check_uart(commands,[42,5,251],[9,9,9])
 
-    def check_uart(self,commands,expected,counts):
-        bench='''
-`timescale 1ns/1ps
-module native_board_test;
-reg clk=0, button=1, rx=1;
-wire tx; wire [3:0] led;
-wire [7:0] received; wire valid, framing_error;
-always #5 clk=~clk;
-atlys_cpython #(1843200,115200) dut(clk,button,rx,tx,led);
-defparam dut.conditioning.DEBOUNCE_TICKS=8;
-uart_rx #(1843200,115200) monitor(clk,button,tx,received,valid,framing_error);
-always @(posedge clk) begin
- if(valid) $display("BYTE %02x",received);
- if(framing_error) $fatal(1,"UART framing error");
-end
-task send;
- input [7:0] data; integer b;
- begin
-  rx=0; repeat(16) @(negedge clk);
-  for(b=0;b<8;b=b+1) begin rx=data[b];repeat(16) @(negedge clk);end
-  rx=1;repeat(16) @(negedge clk);
- end
-endtask
-initial begin
- repeat(12) @(negedge clk);button=0;repeat(20) @(negedge clk);
- STIMULUS
- repeat(20000) @(negedge clk);
- if(led!==4'b0101) $fatal(1,"unexpected LEDs %b",led);
- $finish;
-end
-endmodule
-'''.replace('STIMULUS', _uart_stimulus(commands))
-        sources=['boards/atlys/atlys_cpython.v','boards/atlys/reset_conditioner.v',
-                 'rtl/uart_rx.v','rtl/uart_tx.v','rtl/serial_loader.v',
-                 'rtl/cpython_vm.v','rtl/cpython_system.v']
-        with tempfile.TemporaryDirectory() as directory:
-            testbench=Path(directory)/'test.v';testbench.write_text(bench)
-            executable=Path(directory)/'sim'
-            subprocess.run(['iverilog','-g2001','-Wall','-s','native_board_test','-o',str(executable),
-                            str(testbench),*(str(ROOT/name) for name in sources)],
-                           capture_output=True,text=True,check=True)
-            result=subprocess.run(['vvp',str(executable)],capture_output=True,text=True,check=True,timeout=30)
-        data = _uart_bytes(result.stdout)
-        decoder=Decoder();frames=decoder.feed(data)
-        self.assertEqual(decoder.errors,0)
-        self.assertEqual([struct.unpack('<i',f.payload)[0] for f in frames if f.kind==OUTPUT],expected)
-        completed=[struct.unpack('<BQQ',f.payload)[:2] for f in frames if f.kind==DONE]
-        self.assertEqual(completed,[(0,count) for count in counts])
 
 
 def _uart_stimulus(commands):
