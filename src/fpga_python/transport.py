@@ -57,32 +57,46 @@ class Decoder:
         frames = []
         for byte in data:
             if byte == 0x7E:
-                if self.started and (self.buffer or self.escaped or self.discard):
-                    if self.escaped or self.discard:
-                        self.errors += 1
-                    else:
-                        try:
-                            frames.append(self._decode(bytes(self.buffer)))
-                        except ProtocolError:
-                            self.errors += 1
-                self.buffer.clear()
-                self.started = True
-                self.escaped = self.discard = False
+                frame = self._delimiter()
+                if frame is not None:
+                    frames.append(frame)
             elif self.started and not self.discard:
-                if self.escaped:
-                    if byte not in (0x5E, 0x5D):
-                        self.discard = True
-                    else:
-                        self.buffer.append(byte ^ 0x20)
-                    self.escaped = False
-                elif byte == 0x7D:
-                    self.escaped = True
-                else:
-                    self.buffer.append(byte)
-                if len(self.buffer) > MAX_BODY:
-                    self.buffer.clear()
-                    self.discard = True
+                self._body_byte(byte)
         return frames
+
+    def _delimiter(self):
+        frame = None
+        if self.started and (self.buffer or self.escaped or self.discard):
+            frame = self._finish_frame()
+        self.buffer.clear()
+        self.started = True
+        self.escaped = self.discard = False
+        return frame
+
+    def _finish_frame(self):
+        if self.escaped or self.discard:
+            self.errors += 1
+            return None
+        try:
+            return self._decode(bytes(self.buffer))
+        except ProtocolError:
+            self.errors += 1
+            return None
+
+    def _body_byte(self, byte):
+        if self.escaped:
+            if byte not in (0x5E, 0x5D):
+                self.discard = True
+            else:
+                self.buffer.append(byte ^ 0x20)
+            self.escaped = False
+        elif byte == 0x7D:
+            self.escaped = True
+        else:
+            self.buffer.append(byte)
+        if len(self.buffer) > MAX_BODY:
+            self.buffer.clear()
+            self.discard = True
 
     @staticmethod
     def _decode(body: bytes) -> Frame:
