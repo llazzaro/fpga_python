@@ -209,7 +209,7 @@ The [GitHub Actions workflow](.github/workflows/tests.yml) runs on pushes to
 | Software | Compiler, bytecode formats, reference VM, CLI, transport, and native export; uploads generated fixtures as an artifact |
 | RTL | Native and custom cores, framed loader, UART, board elaboration, and UART-pin simulations |
 
-The suite currently contains **126 tests**. Simulator-dependent tests skip when
+The suite currently contains **127 tests**. Simulator-dependent tests skip when
 their tools are missing locally; CI installs those tools. Physical-board checks
 require hardware and the separate vendor toolchain and are run outside CI.
 

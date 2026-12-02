@@ -19,7 +19,9 @@ Other Python versions need their own inventory.
   modes, exception behavior, ownership, and runtime services matter too.
 
 The implemented decoder is in [`rtl/cpython_vm.v`](../rtl/cpython_vm.v); the
-host validator is in [`src/fpga_python/cpython.py`](../src/fpga_python/cpython.py).
+host image interface is in [`src/fpga_python/cpython.py`](../src/fpga_python/cpython.py),
+with instruction-family validation in
+[`src/fpga_python/_cpython_instructions.py`](../src/fpga_python/_cpython_instructions.py).
 Current limits are two integer argument locals, 256 code bytes per function,
 four bundled functions, four active frames, and four operand entries for a
 single-function image or eight per bundled frame. Arithmetic overflow faults;
