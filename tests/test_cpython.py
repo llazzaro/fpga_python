@@ -1247,10 +1247,6 @@ endmodule
         self.check_uart(commands,[42,5,251],[9,9,9])
 
     def check_uart(self,commands,expected,counts):
-        stimulus=[]
-        for seq,(kind,payload) in enumerate(commands,1):
-            stimulus += [f"send(8'h{byte:02x});" for byte in encode_frame(Frame(kind,seq,payload))]
-            stimulus += ['repeat(12000) @(negedge clk);']
         bench='''
 `timescale 1ns/1ps
 module native_board_test;
@@ -1281,7 +1277,7 @@ initial begin
  $finish;
 end
 endmodule
-'''.replace('STIMULUS','\n'.join(stimulus))
+'''.replace('STIMULUS', _uart_stimulus(commands))
         sources=['boards/atlys/atlys_cpython.v','boards/atlys/reset_conditioner.v',
                  'rtl/uart_rx.v','rtl/uart_tx.v','rtl/serial_loader.v',
                  'rtl/cpython_vm.v','rtl/cpython_system.v']
@@ -1292,9 +1288,21 @@ endmodule
                             str(testbench),*(str(ROOT/name) for name in sources)],
                            capture_output=True,text=True,check=True)
             result=subprocess.run(['vvp',str(executable)],capture_output=True,text=True,check=True,timeout=30)
-        data=bytes(int(line.split()[1],16) for line in result.stdout.splitlines() if line.startswith('BYTE '))
+        data = _uart_bytes(result.stdout)
         decoder=Decoder();frames=decoder.feed(data)
         self.assertEqual(decoder.errors,0)
         self.assertEqual([struct.unpack('<i',f.payload)[0] for f in frames if f.kind==OUTPUT],expected)
         completed=[struct.unpack('<BQQ',f.payload)[:2] for f in frames if f.kind==DONE]
         self.assertEqual(completed,[(0,count) for count in counts])
+
+
+def _uart_stimulus(commands):
+    stimulus = []
+    for seq, (kind, payload) in enumerate(commands, 1):
+        stimulus += [f"send(8'h{byte:02x});" for byte in encode_frame(Frame(kind, seq, payload))]
+        stimulus.append('repeat(12000) @(negedge clk);')
+    return '\n'.join(stimulus)
+
+
+def _uart_bytes(stdout):
+    return bytes(int(line.split()[1], 16) for line in stdout.splitlines() if line.startswith('BYTE '))
