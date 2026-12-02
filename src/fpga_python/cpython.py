@@ -136,25 +136,12 @@ class CPythonBundle:
     @classmethod
     def from_bytes(cls, data):
         require_version()
-        if len(data) < HEADER.size+DIRECTORY_SIZE:
-            raise ValueError("truncated CF14 function directory")
-        magic, version, chunks = HEADER.unpack_from(data)
-        if magic != b'CF14' or version != VERSION_WORD or not 5 <= chunks <= 256 or len(data) != 12+chunks*8:
-            raise ValueError("invalid CF14 envelope")
-        count, entry, argc, stack_limit, reserved = struct.unpack_from('<BBBBI', data, 12)
-        if not 1 <= count <= 4 or entry >= count or (argc, stack_limit, reserved) != (2, 8, 0):
-            raise ValueError("unsupported CF14 directory configuration")
+        count, entry, chunks = _bundle_directory(data)
         functions, mappings, offset = [], [], DIRECTORY_SIZE
         for index in range(count):
-            start, size, *mapping = struct.unpack_from('<HH4B', data, 20+index*8)
-            if start != offset or not 2 <= size <= 256 or size % 2 or start+size > chunks*8:
-                raise ValueError("invalid CF14 function extent")
-            functions.append(CPythonImage(bytes(data[12+start:12+start+size])))
-            mappings.append(tuple(mapping))
-            padded = (size+7)//8*8
-            if any(data[12+start+size:12+start+padded]):
-                raise ValueError("CF14 function alignment padding must be zero")
-            offset += padded
+            function, mapping, offset = _bundle_function(data, index, offset, chunks*8)
+            functions.append(function)
+            mappings.append(mapping)
         if offset != chunks*8 or any(data[20+count*8:12+DIRECTORY_SIZE]):
             raise ValueError("CF14 directory has trailing or unused data")
         bundle = cls(tuple(functions), tuple(mappings), entry)
@@ -177,30 +164,72 @@ def load_image(data):
 def compile_module(source, entry='entry', filename='<source>'):
     require_version()
     tree = ast.parse(source, filename)
-    # Static global binding validation only; instructions come from compile().
-    names = []
-    for node in tree.body:
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-            continue
-        if (not isinstance(node, ast.FunctionDef) or node.decorator_list or node.type_params or
-                node.args.defaults or any(node.args.kw_defaults)):
-            raise ValueError("function bundles allow only undecorated function definitions without defaults")
-        if node.name in names:
-            raise ValueError("duplicate function binding in bundle")
-        names.append(node.name)
-    if not 1 <= len(names) <= MAX_FUNCTIONS or entry not in names:
-        raise ValueError("expected one to four functions including the requested entry")
+    names = _definition_names(tree, entry)
     module = compile(source, filename, 'exec', dont_inherit=True, optimize=0)
     codes = {v.co_name: v for v in module.co_consts if isinstance(v, types.CodeType)}
     functions, mappings = [], []
     for name in names:
         code = codes[name]
         _validate_signature(code)
-        if len(code.co_names) > 4 or any(global_name not in names for global_name in code.co_names):
-            raise ValueError("bundle globals must name at most four included Python functions")
-        mapping = tuple(names.index(global_name) for global_name in code.co_names)
-        mappings.append(mapping + (255,)*(4-len(mapping)))
+        mappings.append(_global_mapping(code, names))
         functions.append(CPythonImage(code.co_code))
     bundle = CPythonBundle(tuple(functions), tuple(mappings), names.index(entry))
     bundle.validate()
     return bundle
+
+
+def _bundle_directory(data):
+    if len(data) < HEADER.size+DIRECTORY_SIZE:
+        raise ValueError("truncated CF14 function directory")
+    magic, version, chunks = HEADER.unpack_from(data)
+    if magic != b'CF14' or version != VERSION_WORD or not 5 <= chunks <= 256 or len(data) != 12+chunks*8:
+        raise ValueError("invalid CF14 envelope")
+    count, entry, argc, stack_limit, reserved = struct.unpack_from('<BBBBI', data, 12)
+    if not 1 <= count <= 4 or entry >= count or (argc, stack_limit, reserved) != (2, 8, 0):
+        raise ValueError("unsupported CF14 directory configuration")
+    return count, entry, chunks
+
+
+def _bundle_function(data, index, offset, limit):
+    start, size, *mapping = struct.unpack_from('<HH4B', data, 20+index*8)
+    if start != offset or not 2 <= size <= 256 or size % 2 or start+size > limit:
+        raise ValueError("invalid CF14 function extent")
+    function = CPythonImage(bytes(data[12+start:12+start+size]))
+    padded = (size+7)//8*8
+    if any(data[12+start+size:12+start+padded]):
+        raise ValueError("CF14 function alignment padding must be zero")
+    return function, tuple(mapping), offset+padded
+
+
+def _is_docstring(node):
+    return (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str))
+
+
+def _definition_name(node):
+    if (not isinstance(node, ast.FunctionDef) or node.decorator_list or node.type_params or
+            node.args.defaults or any(node.args.kw_defaults)):
+        raise ValueError("function bundles allow only undecorated function definitions without defaults")
+    return node.name
+
+
+def _definition_names(tree, entry):
+    # Static bindings only; instructions still come from compile().
+    names = []
+    for node in tree.body:
+        if _is_docstring(node):
+            continue
+        name = _definition_name(node)
+        if name in names:
+            raise ValueError("duplicate function binding in bundle")
+        names.append(name)
+    if not 1 <= len(names) <= MAX_FUNCTIONS or entry not in names:
+        raise ValueError("expected one to four functions including the requested entry")
+    return names
+
+
+def _global_mapping(code, names):
+    if len(code.co_names) > 4 or any(global_name not in names for global_name in code.co_names):
+        raise ValueError("bundle globals must name at most four included Python functions")
+    mapping = tuple(names.index(global_name) for global_name in code.co_names)
+    return mapping + (255,)*(4-len(mapping))
