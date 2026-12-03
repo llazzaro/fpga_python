@@ -29,7 +29,7 @@ from fpga_python._cpython_instructions import (
 from fpga_python.transport import (
     Decoder, Frame, encode_frame, ProtocolError, RESET, UPLOAD, UPLOAD_CONSTANTS,
     HEAP_ALLOC, HEAP_READ, HEAP_WRITE, HEAP_RELEASE, HEAP_TYPE,
-    RUN, GET_STATUS, REPLY, OUTPUT, DONE,
+    HEAP_BOX, HEAP_UNBOX, RUN, GET_STATUS, REPLY, OUTPUT, DONE,
 )
 from sim.run_system import run_actions
 
@@ -1012,8 +1012,13 @@ class NativeLoadConstSystemTests(NativeSystemCase):
 
 
 
-class NativeHeapSystemTests(NativeSystemCase):
-    """Issues #159/#160: bounded heap allocator with typed object headers."""
+class NativeHeapServiceCase(NativeSystemCase):
+    """Shared framed heap-service helpers for issues #159/#160/#161."""
+    def alloc(self, sequence, value, type_id=INTEGER):
+        return self.command(HEAP_ALLOC, sequence, struct.pack('<Bi', type_id, value))
+
+    def box(self, sequence, value):
+        return self.command(HEAP_BOX, sequence, struct.pack('<i', value))
 
     def heap_reply(self, frames, sequence, command, status=0):
         replies = [f for f in frames if f.kind == REPLY and f.sequence == sequence]
@@ -1021,14 +1026,11 @@ class NativeHeapSystemTests(NativeSystemCase):
         self.assertEqual(replies[0].payload[:2], bytes([command, status]))
         return replies[0].payload[2:]
 
-    def alloc(self, sequence, value, type_id=INTEGER):
-        return self.command(HEAP_ALLOC, sequence, struct.pack('<Bi', type_id, value))
+    def heap_type_reply(self, frames, sequence, status=0):
+        return struct.unpack('<BB', self.heap_reply(frames, sequence, HEAP_TYPE, status))
 
     def read(self, sequence, handle):
         return self.command(HEAP_READ, sequence, struct.pack('<I', handle))
-
-    def write(self, sequence, handle, value):
-        return self.command(HEAP_WRITE, sequence, struct.pack('<Ii', handle, value))
 
     def release(self, sequence, handle):
         return self.command(HEAP_RELEASE, sequence, struct.pack('<I', handle))
@@ -1036,8 +1038,14 @@ class NativeHeapSystemTests(NativeSystemCase):
     def type_read(self, sequence, handle):
         return self.command(HEAP_TYPE, sequence, struct.pack('<I', handle))
 
-    def heap_type_reply(self, frames, sequence, status=0):
-        return struct.unpack('<BB', self.heap_reply(frames, sequence, HEAP_TYPE, status))
+    def unbox(self, sequence, handle):
+        return self.command(HEAP_UNBOX, sequence, struct.pack('<I', handle))
+
+    def write(self, sequence, handle, value):
+        return self.command(HEAP_WRITE, sequence, struct.pack('<Ii', handle, value))
+
+class NativeHeapSystemTests(NativeHeapServiceCase):
+    """Issue #159: bounded heap allocator with validated handles."""
 
     def test_concrete_example_allocate_release_and_reuse(self):
         # One fixed-size slot: allocate, read and rewrite it, release it,
@@ -1128,28 +1136,6 @@ class NativeHeapSystemTests(NativeSystemCase):
             self.assertEqual(handle, 0x11 + index)
         self.heap_reply(frames, 20, HEAP_ALLOC, 11)
 
-    def test_heap_commands_are_busy_during_run_and_survive_it(self):
-        code = (bytes([128, 0]) + bytes([86, 0, 86, 1, 44, 5]) + bytes(10)
-                + bytes([27, 0]) * 111 + bytes([86, 0, 44, 0]) + bytes(10)
-                + bytes([35, 0]))
-        actions = self.command(UPLOAD, 1, CPythonImage(code).to_bytes())
-        actions += self.alloc(2, -5)
-        actions += [('send', encode_frame(Frame(RUN, 3, struct.pack('<Iii', 500, 20, 22)))),
-                    ('wait', 100)]
-        actions += [('send', encode_frame(Frame(HEAP_TYPE, 4, struct.pack('<I', 0)))),
-                    ('wait', 100)]
-        actions += [('send', encode_frame(Frame(GET_STATUS, 5))), ('wait', 1500)]
-        actions += self.read(6, 0)
-        frames, _ = self.simulate(actions)
-        self.heap_reply(frames, 2, HEAP_ALLOC)
-        self.heap_reply(frames, 4, HEAP_TYPE, 6)     # BUSY while running
-        state = self.snapshot(frames, 5)
-        self.assertEqual(state[0], 2)                  # RUNNING
-        self.assertEqual(state[1], 1)                 # heap owns no image bit
-        # The allocation survives the completed run untouched.
-        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 6, HEAP_READ))[0], -5)
-        self.assertEqual(self.completion(frames, 3)[0], [460])
-
     def test_heap_commands_isolate_image_and_constants(self):
         source = 'def add(a,b): return 300'
         namespace = {}; exec(source, namespace)
@@ -1172,7 +1158,8 @@ class NativeHeapSystemTests(NativeSystemCase):
     def test_heap_payload_lengths_are_rejected_without_state_change(self):
         for kind, payload in ((HEAP_ALLOC, b''), (HEAP_ALLOC, bytes(4)),
                               (HEAP_TYPE, bytes(5)), (HEAP_READ, bytes(5)),
-                              (HEAP_WRITE, bytes(4)), (HEAP_RELEASE, bytes(8))):
+                              (HEAP_WRITE, bytes(4)), (HEAP_RELEASE, bytes(8)),
+                              (HEAP_BOX, bytes(5)), (HEAP_UNBOX, bytes(3))):
             with self.subTest(kind=kind, length=len(payload)):
                 actions = self.command(kind, 1, payload)
                 actions += self.alloc(2, -5)
@@ -1181,6 +1168,9 @@ class NativeHeapSystemTests(NativeSystemCase):
                 # The rejected command allocated nothing.
                 self.assertEqual(
                     struct.unpack('<I', self.heap_reply(frames, 2, HEAP_ALLOC))[0], 0)
+
+class NativeHeapHeaderSystemTests(NativeHeapServiceCase):
+    """Issue #160: builtin object headers and type IDs."""
 
     def test_live_slot_reports_type_and_identity(self):
         # Concrete example: a live slot reports its type, alias handles share
@@ -1245,14 +1235,144 @@ class NativeHeapSystemTests(NativeSystemCase):
         actions += self.type_read(3, 0)
         actions += self.alloc(4, 0, NONE)
         actions += self.type_read(5, 0x10)
+        actions += self.unbox(6, 0)
         frames, _ = self.simulate(actions)
         self.heap_reply(frames, 1, HEAP_ALLOC)
         self.heap_reply(frames, 2, RESET)
         self.heap_reply(frames, 3, HEAP_TYPE, 12)    # pre-reset handle stale
         self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 4, HEAP_ALLOC))[0], 0x10)
         self.assertEqual(self.heap_type_reply(frames, 5), (NONE, 0))
+        self.heap_reply(frames, 6, HEAP_UNBOX, 12)   # and so is any boxed access
 
+class NativeHeapBoxSystemTests(NativeHeapServiceCase):
+    """Issue #161: boxed int32 objects of the INTEGER heap type."""
 
+    def test_box_unbox_concrete_example(self):
+        # Box -7, preserve its object identity through two handles (alias
+        # copies of one handle), then unbox -7 from either.
+        actions = self.box(1, -7)
+        actions += self.unbox(2, 0)
+        actions += self.unbox(3, 0)
+        actions += self.type_read(4, 0)
+        frames, _ = self.simulate(actions)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 1, HEAP_BOX))[0], 0)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 2, HEAP_UNBOX))[0], -7)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 3, HEAP_UNBOX))[0], -7)
+        self.assertEqual(self.heap_type_reply(frames, 4), (INTEGER, 0))
+
+    def test_every_box_is_a_fresh_object(self):
+        # Under pinned CPython 3.14.4 equal int values may share one object
+        # (observed: int("5") is 5); this runtime's boxes never do, so no
+        # int interning compatibility is claimed for any value.
+        namespace = {}; exec('value = int("5")\nsame = 5\ninterned = value is same', namespace)
+        self.assertTrue(namespace['interned'])
+        actions = self.box(1, 5)
+        actions += self.box(2, 5)
+        actions += self.type_read(3, 0)
+        actions += self.type_read(4, 1)
+        actions += self.unbox(5, 0)
+        actions += self.unbox(6, 1)
+        actions += self.release(7, 0)
+        actions += self.unbox(8, 1)
+        frames, _ = self.simulate(actions)
+        handles = [struct.unpack('<I', self.heap_reply(frames, sequence, HEAP_BOX))[0]
+                   for sequence in (1, 2)]
+        self.assertEqual(handles, [0, 1])     # distinct objects, equal value
+        self.assertEqual(self.heap_type_reply(frames, 3), (INTEGER, 0))
+        self.assertEqual(self.heap_type_reply(frames, 4), (INTEGER, 1))
+        for sequence in (5, 6):
+            self.assertEqual(
+                struct.unpack('<i', self.heap_reply(frames, sequence, HEAP_UNBOX))[0], 5)
+        # Releasing one box never disturbs its equal-valued sibling.
+        self.heap_reply(frames, 7, HEAP_RELEASE)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 8, HEAP_UNBOX))[0], 5)
+
+    def test_unbox_rejects_wrong_type_and_stale_handles(self):
+        actions = self.box(1, -1)                  # slot 0, INTEGER
+        actions += self.alloc(2, 1, BOOL)         # slot 1, BOOL
+        actions += self.alloc(3, 0, NONE)          # slot 2, NONE
+        actions += self.unbox(4, 1)
+        actions += self.unbox(5, 2)
+        actions += self.unbox(6, 0)
+        actions += self.release(7, 0)
+        actions += self.unbox(8, 0)
+        frames, _ = self.simulate(actions)
+        for sequence in (1, 2, 3):
+            self.heap_reply(frames, sequence, HEAP_BOX if sequence == 1 else HEAP_ALLOC)
+        self.heap_reply(frames, 4, HEAP_UNBOX, 13)   # wrong type: BAD_TYPE
+        self.heap_reply(frames, 5, HEAP_UNBOX, 13)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 6, HEAP_UNBOX))[0], -1)
+        self.heap_reply(frames, 7, HEAP_RELEASE)
+        self.heap_reply(frames, 8, HEAP_UNBOX, 12)   # stale handle
+
+    def test_box_boundaries_and_allocation_failure(self):
+        actions = self.box(1, INT_MIN) + self.box(2, INT_MAX)
+        actions += self.unbox(3, 0) + self.unbox(4, 1)
+        for index in range(14):                    # fill the remaining slots
+            actions += self.box(5 + index, index)
+        actions += self.box(19, 0)                 # seventeenth box: pool full
+        actions += self.release(20, 0)
+        actions += self.box(21, 7)                 # reuse under a new generation
+        actions += self.unbox(22, 0x10)
+        frames, _ = self.simulate(actions)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 3, HEAP_UNBOX))[0], INT_MIN)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 4, HEAP_UNBOX))[0], INT_MAX)
+        for sequence in range(5, 19):
+            self.heap_reply(frames, sequence, HEAP_BOX)
+        self.heap_reply(frames, 19, HEAP_BOX, 11)    # HEAP_EXHAUSTED, nothing committed
+        self.heap_reply(frames, 20, HEAP_RELEASE)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 21, HEAP_BOX))[0], 0x10)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 22, HEAP_UNBOX))[0], 7)
+
+    def test_box_service_leaves_immediate_execution_unchanged(self):
+        source = 'def add(a,b): return a+300'
+        namespace = {}; exec(source, namespace)
+        image = compile_function(source)
+        envelope = function_constants(namespace['add'].__code__)
+        actions = self.command(UPLOAD, 1, image.to_bytes())
+        actions += self.command(UPLOAD_CONSTANTS, 2, envelope.to_bytes())
+        actions += self.box(3, -7)
+        actions += self.unbox(4, 0)
+        actions += self.command(RUN, 5, struct.pack('<Iii', 100, 20, 22))
+        actions += self.type_read(6, 0)
+        actions += self.command(RUN, 7, struct.pack('<Iii', 100, -7, 12))
+        frames, _ = self.simulate(actions)
+        self.heap_reply(frames, 3, HEAP_BOX)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 4, HEAP_UNBOX))[0], -7)
+        # Immediate argument arithmetic and constant loading are unchanged,
+        # and the boxed object survives both runs.
+        self.assertEqual(self.completion(frames, 5)[0], [namespace['add'](20, 22)])
+        self.assertEqual(self.heap_type_reply(frames, 6), (INTEGER, 0))
+        self.assertEqual(self.completion(frames, 7)[0], [namespace['add'](-7, 12)])
+
+    def test_heap_commands_are_busy_during_run_and_survive_it(self):
+        # Two multiplies plus a NOP slide keep the core busy long enough for
+        # both new box commands to be recognized mid-run.
+        code = (bytes([128, 0]) + bytes([86, 0, 86, 1, 44, 5]) + bytes(10)
+                + bytes([86, 0, 86, 1, 44, 5]) + bytes(10)
+                + bytes([27, 0]) * 104 + bytes([44, 0]) + bytes(10)
+                + bytes([35, 0]))
+        self.assertEqual(len(code), 256)
+        actions = self.command(UPLOAD, 1, CPythonImage(code).to_bytes())
+        actions += self.alloc(2, -5)
+        actions += [('send', encode_frame(Frame(RUN, 3, struct.pack('<Iii', 500, 20, 22)))),
+                    ('wait', 60)]
+        actions += [('send', encode_frame(Frame(HEAP_BOX, 4, struct.pack('<i', 3)))),
+                    ('wait', 60)]
+        actions += [('send', encode_frame(Frame(HEAP_UNBOX, 5, struct.pack('<I', 0)))),
+                    ('wait', 60)]
+        actions += [('send', encode_frame(Frame(GET_STATUS, 6))), ('wait', 1500)]
+        actions += self.read(7, 0)
+        frames, _ = self.simulate(actions)
+        self.heap_reply(frames, 2, HEAP_ALLOC)
+        self.heap_reply(frames, 4, HEAP_BOX, 6)     # BUSY while running
+        self.heap_reply(frames, 5, HEAP_UNBOX, 6)   # BUSY while running
+        state = self.snapshot(frames, 6)
+        self.assertEqual(state[0], 2)                  # RUNNING
+        self.assertEqual(state[1], 1)                 # heap owns no image bit
+        # The allocation survives the completed run untouched.
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 7, HEAP_READ))[0], -5)
+        self.assertEqual(self.completion(frames, 3)[0], [880])
 
 class NativeMultiplicationSystemTests(NativeSystemCase):
     def test_multiplication_full_width_boundaries_and_repeated_calls(self):

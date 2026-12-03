@@ -51,6 +51,8 @@ executes until the closing delimiter and all validation have succeeded.
 | `08` | HEAP_WRITE | `<Ii` handle, value | Validate the handle, then store the value |
 | `09` | HEAP_RELEASE | `<I` handle | Free the slot and bump its generation; the handle goes stale |
 | `0A` | HEAP_TYPE | `<I` handle | Reply with the live slot's builtin type ID and slot index |
+| `0B` | HEAP_BOX | `<i` value | Construct one fresh boxed-int32 object of the INTEGER type; reply with its handle |
+| `0C` | HEAP_UNBOX | `<I` handle | Type-checked access: reply with a boxed INTEGER slot's int32 value |
 
 RUN accepts a zero budget, which completes with VM TIMEOUT before executing any
 instruction. Each accepted RUN starts from PC zero with empty stack and
@@ -107,7 +109,26 @@ returns BAD_COMMAND. Executing `LOAD_CONST` against a missing or dropped
 extent faults the run with the VM's INVALID_ADDRESS status; it never serves
 a stale or unpublished value.
 
-## Bounded heap (commands 06-0A)
+## Bounded heap (commands 06-0C)
+
+Boxed signed-int32 values (commands 0B/0C, issue #161): INTEGER is the one
+heap object type that boxes an int32. HEAP_BOX `<i` is checked construction —
+the value is validated against the INTEGER domain (every int32 qualifies,
+boundaries included) and the box is born written as a fresh object in its own
+slot; HEAP_UNBOX `<I` is checked access — it validates liveness first and
+then the stored header's type, so a stale handle reports BAD_HANDLE and a
+live BOOL or NONE object reports BAD_TYPE, never its payload. Every box is a
+distinct object with equal value at best: two boxes of the same int32 share
+no identity, and this runtime makes no CPython int-interning compatibility
+claim for any value, even where pinned CPython 3.14.4 reuses one object
+(observed: `int("5") is 5`). Alias handles preserve one box's identity:
+copies of a handle name the same slot, type and payload, with writes and
+unboxing through either alias interchangeable. Allocation failure reports
+HEAP_EXHAUSTED and commits nothing; reusing a released slot requires the new
+generation's handle. Boxing never disturbs immediate integer execution:
+argument arithmetic, constant loading and their results are unchanged, and
+boxes survive runs. On the custom-operand bitstream commands 0B/0C stay
+unknown and return BAD_COMMAND.
 
 The native device keeps a fixed pool of sixteen object slots, each holding a
 16-bit object header plus one signed 32-bit payload. The header's low byte is
@@ -150,7 +171,7 @@ return BUSY without touching the pool. The RESET command frees every slot
 and bumps every generation, so no handle issued in the same power session
 survives it; hardware reset returns the pool to the power-on state
 (generation zero, headers cleared) instead, idempotent for any button press
-length. On the custom-operand (non-CP14) bitstream commands 06-0A stay
+length. On the custom-operand (non-CP14) bitstream commands 06-0C stay
 unknown and return BAD_COMMAND. Reference counting, variable-size payloads,
 garbage collection, finalizers, user-defined classes, inheritance,
 descriptors, numeric protocols, and Python MemoryError objects do not exist
@@ -241,9 +262,12 @@ For constant tables (issue #157), verify the signed int32 example constants
 rejection (bad magic/version/count/length, out-of-range or duplicate extents,
 unsupported kinds), the one-frame capacity boundary, RESET invalidation, shorter
 replacement, and that a busy or rejected upload never disturbs the runnable image.
-For the heap service (issues #159/#160), verify the allocate/release/reuse
+For the heap service (issues #159/#160/#161), verify the allocate/release/reuse
 example, the sixteen-slot capacity boundary, double release, stale and
 malformed handles, the RESET generation bump, BUSY during execution, and that
 heap commands never disturb the image, constants, or execution results; for
 the object headers, also verify each builtin type's domain, unknown types,
-the type/identity replies, and that a rejected allocation commits nothing.
+the type/identity replies, and that a rejected allocation commits nothing;
+for boxed int32, also verify the box/unbox round trip with alias handles,
+fresh identity per box (no interning claim), the int32 boundaries, wrong-type
+unboxing, allocation failure, and unchanged immediate integer execution.

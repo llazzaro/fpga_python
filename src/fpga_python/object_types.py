@@ -14,6 +14,12 @@ slot's payload is the fixed 32-bit word described here:
     INTEGER (0)  the signed 32-bit value itself
     BOOL   (1)   int(True)/int(False) under pinned CPython, i.e. 0 or 1
     NONE   (2)   reserved zero, a placeholder for the none singleton
+
+INTEGER is the one boxed-int32 object type (issue #161): HEAP_BOX constructs
+a fresh boxed object from an int32 value and HEAP_UNBOX is its type-checked
+access. Every box is a distinct object — this runtime makes no CPython
+small-int interning compatibility claim, even for the -5..256 range CPython
+interns.
 """
 
 from .bytecode import INT_MAX, INT_MIN

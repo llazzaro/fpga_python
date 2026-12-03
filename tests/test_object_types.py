@@ -19,8 +19,8 @@ class ObjectTypeRegistryTests(unittest.TestCase):
         self.assertEqual((int(True), int(False)), (1, 0))
 
     def test_payload_domain_mirrors_the_device_contract(self):
-        admitted = ((INTEGER, -2147483648), (INTEGER, 0), (INTEGER, 2147483647),
-                    (BOOL, 0), (BOOL, 1), (NONE, 0))
+        admitted = ((INTEGER, -7), (INTEGER, -2147483648), (INTEGER, 0),
+                    (INTEGER, 2147483647), (BOOL, 0), (BOOL, 1), (NONE, 0))
         refused = ((MAX_TYPE_ID + 1, 0), (7, 0), (255, -1),
                    (BOOL, 7), (BOOL, -1), (NONE, 1), (NONE, -2147483648),
                    (INTEGER, 2**31), (INTEGER, -(2**31 + 1)),

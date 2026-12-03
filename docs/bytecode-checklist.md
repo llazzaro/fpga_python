@@ -501,6 +501,8 @@ slots beyond the existing two are not added (see issue #158).
   #159's bounded domain; general heap work remains open below).
 - [x] Store and validate builtin object headers and type IDs (issue #160's
   bounded domain; general object work remains open below).
+- [x] Box and unbox signed-int32 values in one heap object type (issue
+  #161's bounded domain; big integers and dispatch remain open below).
 - [ ] Implement general object values and type identity, including `None`,
   booleans, arbitrary-precision integers, floats, complex values, Unicode,
   bytes/bytearray, tuples, lists, dictionaries, sets/frozensets, slices,
@@ -550,6 +552,23 @@ payload, with writes through an alias visible through the original — while
 distinct live slots never share identity even with equal type and payload.
 User-defined classes, inheritance, descriptors, and numeric protocols are
 excluded (see issue #160); no opcode reads headers yet.
+
+Boxed signed-int32 values use exactly one heap object type: INTEGER
+(issue #161). HEAP_BOX (0B) is checked construction — any int32 value
+(boundaries included) becomes a fresh boxed object, born written, in its own
+slot; HEAP_UNBOX (0C) is checked access — liveness first, then the stored
+header's type, so a stale handle faults BAD_HANDLE and a live BOOL or NONE
+object faults BAD_TYPE without ever yielding its payload as an int32.
+Identity is explicit: every box is a distinct object, equal value at best,
+and no CPython int-interning compatibility is claimed for any value, even
+where pinned CPython 3.14.4 reuses one object (observed `int("5") is 5`);
+alias copies of one handle preserve that one box's identity with writes and
+unboxing interchangeable through either. Allocation failure is the existing
+bounded HEAP_EXHAUSTED with nothing committed; immediate integer execution
+(argument arithmetic, constant loading) is unchanged and boxes survive runs.
+Big integers, arithmetic dispatch on boxes, and any opcode producing or
+consuming them remain excluded (see issue #161; arbitrary-precision payloads
+are issue #164).
 
 The operand-stack value-tag domain distinguishes five tags: `INTEGER`
 (arguments, constants, loaded locals, arithmetic results), `FUNCTION`
