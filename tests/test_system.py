@@ -11,7 +11,7 @@ from fpga_python.bytecode import Status
 from fpga_python.compiler import compile_source
 from fpga_python.transport import (
     Decoder, Frame, encode_frame, RESET, UPLOAD, UPLOAD_CONSTANTS,
-    HEAP_ALLOC, HEAP_READ, HEAP_WRITE, HEAP_RELEASE, RUN, GET_STATUS,
+    HEAP_ALLOC, HEAP_READ, HEAP_WRITE, HEAP_RELEASE, HEAP_TYPE, RUN, GET_STATUS,
     REPLY, OUTPUT, DONE,
 )
 from sim.run_system import run_actions
@@ -241,18 +241,19 @@ class SystemUploadTests(SystemCase):
         # No heap pool exists on the custom-operand bitstream: the native heap
         # service commands remain BAD_COMMAND there, with no state touched.
         image = compile_source("print(55)").to_bytes()
-        heap = [(HEAP_ALLOC, struct.pack("<i", -5)),
+        heap = [(HEAP_ALLOC, struct.pack("<Bi", 0, -5)),
                 (HEAP_READ, struct.pack("<I", 0)),
                 (HEAP_WRITE, struct.pack("<Ii", 0, 7)),
-                (HEAP_RELEASE, struct.pack("<I", 0))]
+                (HEAP_RELEASE, struct.pack("<I", 0)),
+                (HEAP_TYPE, struct.pack("<I", 0))]
         actions = self.command(UPLOAD, 1, image)
         for sequence, (kind, payload) in enumerate(heap, 2):
             actions += self.command(kind, sequence, payload)
-        actions += self.command(RUN, 6, struct.pack("<I", 100))
+        actions += self.command(RUN, 7, struct.pack("<I", 100))
         frames, _ = self.simulate(actions)
         for sequence, (kind, _) in enumerate(heap, 2):
             self.reply(frames, sequence, kind, 3)
-        self.assertEqual(self.run_result(frames, 6)[0], [55])
+        self.assertEqual(self.run_result(frames, 7)[0], [55])
 
 
 

@@ -23,9 +23,10 @@ module fpga_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
     // UPLOAD_CONSTANTS and the heap commands stay unknown on this top, so the
     // loader's heap status inputs are tied off (it never issues a request).
     wire unused_constant_we, unused_constants_valid, unused_constant_map_clear;
-    wire unused_heap_req;
-    wire [1:0] unused_heap_op;
-    wire [7:0] unused_constant_addr;
+    wire unused_heap_req, unused_heap_type_ok, unused_heap_stored_type_ok;
+    wire [2:0] unused_heap_op;
+    wire [7:0] unused_constant_addr, unused_heap_type, unused_heap_slot_type;
+    wire [3:0] unused_heap_slot_index;
     wire [31:0] unused_constant_value, unused_heap_handle, unused_heap_value;
     serial_loader #(.FRAME_TIMEOUT_CYCLES(FRAME_TIMEOUT_CYCLES)) loader(
         .clk(clk),.reset(reset),.rx_data(rx_data),.rx_valid(rx_valid),.rx_error(rx_error),
@@ -42,7 +43,10 @@ module fpga_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         .constant_map_clear(unused_constant_map_clear),
         .heap_req(unused_heap_req),.heap_op(unused_heap_op),
         .heap_handle(unused_heap_handle),.heap_value(unused_heap_value),
+        .heap_type(unused_heap_type),
         .heap_exhausted(1'b0),.heap_live_handle(1'b0),.heap_result(32'd0),
+        .heap_type_ok(1'b0),.heap_stored_type_ok(1'b0),
+        .heap_slot_type(8'd0),.heap_slot_index(4'd0),
         .instruction_count(instruction_count),.cycle_count(cycle_count),
         .out_valid(out_valid),.out_data(out_data),.out_ready(out_ready),.image_valid(image_valid));
     fpga_vm core(

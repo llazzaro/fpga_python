@@ -499,6 +499,8 @@ slots beyond the existing two are not added (see issue #158).
 - [x] Represent signed 32-bit integer operands and detect addition/subtraction/multiplication/negation overflow.
 - [x] Add a fixed-size bounded heap allocator with validated handles (issue
   #159's bounded domain; general heap work remains open below).
+- [x] Store and validate builtin object headers and type IDs (issue #160's
+  bounded domain; general object work remains open below).
 - [ ] Implement general object values and type identity, including `None`,
   booleans, arbitrary-precision integers, floats, complex values, Unicode,
   bytes/bytearray, tuples, lists, dictionaries, sets/frozensets, slices,
@@ -528,6 +530,26 @@ power-on state; generations wrap after 65536 releases or RESET commands per
 slot, a documented finite bound. Reference counting, variable-size payloads,
 garbage collection, finalizers, and Python MemoryError objects are excluded
 (see issue #159; ownership and larger payloads are issues #162/#163).
+
+Every live heap slot carries a 16-bit object header: bits 7..0 are its
+builtin type ID and bits 15..8 are reserved zero flag bits (later children,
+for example the ownership work of #162, may claim them). The builtin type
+registry is pinned host-side (`src/fpga_python/object_types.py`) and mirrored
+by the device: INTEGER (0), BOOL (1), NONE (2) — the object counterparts of
+the #155 value domain under pinned CPython 3.14.4, with later epic #148
+children appending float, complex and arbitrary-precision integer IDs.
+HEAP_ALLOC `<Bi` (the #159 alloc gained the type byte) admits only
+registered types with in-domain payloads (BOOL exactly `int(True)`/`int(False)`,
+NONE reserved zero, INTEGER any int32) and reports the BAD_TYPE transport
+status otherwise, committing nothing. READ, WRITE, and the new HEAP_TYPE
+command validate liveness plus the stored header before any payload access,
+so a stale handle or a malformed header is never served; HEAP_TYPE replies
+with the slot's type ID and slot index, making identity observable: alias
+handles (copies of one handle) share one object — same slot, type, and
+payload, with writes through an alias visible through the original — while
+distinct live slots never share identity even with equal type and payload.
+User-defined classes, inheritance, descriptors, and numeric protocols are
+excluded (see issue #160); no opcode reads headers yet.
 
 The operand-stack value-tag domain distinguishes five tags: `INTEGER`
 (arguments, constants, loaded locals, arithmetic results), `FUNCTION`

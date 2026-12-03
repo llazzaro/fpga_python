@@ -46,10 +46,11 @@ executes until the closing delimiter and all validation have succeeded.
 | `03` | RUN | `<I` instruction budget | Reset VM runtime state, begin loaded program, acknowledge before events |
 | `04` | STATUS | empty | Return a consistent snapshot without changing execution |
 | `05` | UPLOAD_CONSTANTS | Complete typed-constant envelope, described below | Publish a fully validated constant table, then acknowledge |
-| `06` | HEAP_ALLOC | `<i` initial value | Allocate the lowest free slot born written; reply with its handle |
+| `06` | HEAP_ALLOC | `<Bi` builtin type, initial value | Allocate the lowest free slot with that type header, born written; reply with its handle |
 | `07` | HEAP_READ | `<I` handle | Reply with the live slot's payload |
 | `08` | HEAP_WRITE | `<Ii` handle, value | Validate the handle, then store the value |
 | `09` | HEAP_RELEASE | `<I` handle | Free the slot and bump its generation; the handle goes stale |
+| `0A` | HEAP_TYPE | `<I` handle | Reply with the live slot's builtin type ID and slot index |
 
 RUN accepts a zero budget, which completes with VM TIMEOUT before executing any
 instruction. Each accepted RUN starts from PC zero with empty stack and
@@ -106,36 +107,55 @@ returns BAD_COMMAND. Executing `LOAD_CONST` against a missing or dropped
 extent faults the run with the VM's INVALID_ADDRESS status; it never serves
 a stale or unpublished value.
 
-## Bounded heap (commands 06-09)
+## Bounded heap (commands 06-0A)
 
-The native device keeps a fixed pool of sixteen slots, each holding one
-signed 32-bit payload. A handle is a 32-bit word: bits 3..0 name the slot,
-bits 19..4 hold the slot's generation, and bits 31..20 are reserved and must
-be zero; a handle with any other shape is malformed and refused. HEAP_ALLOC
-always takes the lowest free slot and returns its handle with the initial
-payload already stored; the pool never variable-sizes, never shares slots,
-and reports HEAP_EXHAUSTED when all sixteen are live, changing no state.
+The native device keeps a fixed pool of sixteen object slots, each holding a
+16-bit object header plus one signed 32-bit payload. The header's low byte is
+the slot's builtin type ID; its high byte is reserved flag bits, required
+zero (later runtime work, for example the ownership child #162, may claim
+them). The builtin type registry is pinned in `src/fpga_python/object_types.py`
+and mirrored by the device: `INTEGER` (0), `BOOL` (1), `NONE` (2), the object
+counterparts of the value domain from issue #155. Later epic #148 children
+append float, complex and arbitrary-precision integer types with the next
+free IDs; no other type byte is accepted.
 
-Every READ, WRITE, and RELEASE validates the handle before any payload
-access: the slot must be allocated and the handle's generation must equal the
-slot's current generation. Releasing frees the slot and bumps its
-generation, so the handle goes stale: a repeat release, a read, or a write
-through it reports BAD_HANDLE, as does any handle for a never-allocated slot.
-A reallocated slot is reached only through its new-generation handle. The
-16-bit generation wraps after 65536 releases or RESET commands of one slot;
-handles older than that finite window are not distinguishable.
+A handle is a 32-bit word: bits 3..0 name the slot, bits 19..4 hold the
+slot's generation, and bits 31..20 are reserved and must be zero; a handle
+with any other shape is malformed and refused. HEAP_ALLOC `<Bi` always takes
+the lowest free slot and stores the requested header plus initial payload in
+one step. An unregistered type, or a payload that violates its type's domain
+(BOOL accepts exactly 0 or 1 as `int(True)`/`int(False)`, NONE keeps its
+payload reserved zero, INTEGER admits any int32), reports BAD_TYPE and
+commits nothing; a full pool reports HEAP_EXHAUSTED, also changing no state.
+
+Every READ, WRITE, RELEASE, and TYPE validates the handle before any payload
+access: the slot must be allocated and the handle's generation must equal
+the slot's current generation, and payload access additionally re-checks the
+stored header (registered type, zero flags) so a malformed header would be
+refused like a stale handle instead of ever being served. Releasing frees
+the slot and bumps its generation, so the handle goes stale: a repeat
+release, read, or write through it reports BAD_HANDLE, as does any handle
+for a never-allocated slot. A reallocated slot is reached only through its
+new-generation handle. HEAP_TYPE `<I` replies with the live slot's type ID
+and slot index: two copies of one handle are aliases naming the same object
+(the same slot, type, and payload, with writes through one visible through
+the other), while two distinct live slots never share identity even with
+equal type and payload. The 16-bit generation wraps after 65536 releases or
+RESET commands of one slot; handles older than that finite window are not
+distinguishable.
 
 The pool is device-global state that persists across runs and does not
 disturb the image or the constant table. Heap commands during execution
 return BUSY without touching the pool. The RESET command frees every slot
 and bumps every generation, so no handle issued in the same power session
 survives it; hardware reset returns the pool to the power-on state
-(generation zero) instead, idempotent for any button press length. On the
-custom-operand (non-CP14) bitstream commands 06-09 stay unknown and return
-BAD_COMMAND. Reference counting, variable-size payloads, garbage collection,
-finalizers, and Python MemoryError objects do not exist in this service;
-allocating is bounded by the fixed pool and never blocks or partially
-mutates.
+(generation zero, headers cleared) instead, idempotent for any button press
+length. On the custom-operand (non-CP14) bitstream commands 06-0A stay
+unknown and return BAD_COMMAND. Reference counting, variable-size payloads,
+garbage collection, finalizers, user-defined classes, inheritance,
+descriptors, numeric protocols, and Python MemoryError objects do not exist
+in this service; allocating is bounded by the fixed pool and never blocks or
+partially mutates.
 
 ## Replies and events
 
@@ -159,6 +179,7 @@ have no additional data. A host can discard any event belonging to an old sequen
 | INVALID_CONSTANTS | `0A` | Invalid typed-constant envelope (magic, version, count, length, index, kind, or duplicate extent) |
 | HEAP_EXHAUSTED | `0B` | HEAP_ALLOC with all sixteen slots already live |
 | BAD_HANDLE | `0C` | Heap handle is stale, double-released, never allocated, or malformed |
+| BAD_TYPE | `0D` | HEAP_ALLOC type is not in the builtin registry, or the payload violates the type's domain |
 
 If corruption prevents reliable recovery of the command and sequence header, the
 receiver discards the frame without a reply; the host times out. An error reply
@@ -220,7 +241,9 @@ For constant tables (issue #157), verify the signed int32 example constants
 rejection (bad magic/version/count/length, out-of-range or duplicate extents,
 unsupported kinds), the one-frame capacity boundary, RESET invalidation, shorter
 replacement, and that a busy or rejected upload never disturbs the runnable image.
-For the heap service (issue #159), verify the allocate/release/reuse example,
-the sixteen-slot capacity boundary, double release, stale and malformed handles,
-the RESET generation bump, BUSY during execution, and that heap commands never
-disturb the image, constants, or execution results.
+For the heap service (issues #159/#160), verify the allocate/release/reuse
+example, the sixteen-slot capacity boundary, double release, stale and
+malformed handles, the RESET generation bump, BUSY during execution, and that
+heap commands never disturb the image, constants, or execution results; for
+the object headers, also verify each builtin type's domain, unknown types,
+the type/identity replies, and that a rejected allocation commits nothing.

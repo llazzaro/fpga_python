@@ -17,9 +17,12 @@ module cpython_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
     wire [31:0] load_opcode, load_operand, instruction_budget, arg0, arg1;
     wire [31:0] instruction_count, cycle_count;
     wire [31:0] constant_load_value;
-    wire heap_req, heap_exhausted, heap_live_handle;
-    wire [1:0] heap_op;
+    wire heap_req, heap_exhausted, heap_live_handle, heap_type_ok,
+         heap_stored_type_ok;
+    wire [2:0] heap_op;
     wire [31:0] heap_handle, heap_value, heap_result;
+    wire [7:0] heap_type, heap_slot_type;
+    wire [3:0] heap_slot_index;
     wire [8:0] program_length, unused_pc;
     wire signed [31:0] out_data;
     serial_loader #(.FRAME_TIMEOUT_CYCLES(FRAME_TIMEOUT_CYCLES),.CPYTHON(1)) loader(
@@ -33,9 +36,11 @@ module cpython_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         .constant_load_value(constant_load_value),
         .constants_valid(constants_valid),.constant_map_clear(constant_map_clear),
         .heap_req(heap_req),.heap_op(heap_op),
-        .heap_handle(heap_handle),.heap_value(heap_value),
+        .heap_handle(heap_handle),.heap_value(heap_value),.heap_type(heap_type),
         .heap_exhausted(heap_exhausted),.heap_live_handle(heap_live_handle),
-        .heap_result(heap_result),
+        .heap_type_ok(heap_type_ok),.heap_stored_type_ok(heap_stored_type_ok),
+        .heap_result(heap_result),.heap_slot_type(heap_slot_type),
+        .heap_slot_index(heap_slot_index),
         .vm_busy(busy),.vm_done(done),.vm_status(status),
         .instruction_count(instruction_count),.cycle_count(cycle_count),
         .out_valid(out_valid),.out_data(out_data),.out_ready(out_ready),.image_valid(image_valid));
@@ -50,11 +55,13 @@ module cpython_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         .out_ready(out_ready),.out_valid(out_valid),.out_data(out_data),
         .busy(busy),.done(done),.status(status),.instruction_count(instruction_count),
         .cycle_count(cycle_count),.pc(unused_pc));
-    // Bounded heap pool (issue #159): hardware reset returns it to the
+    // Bounded heap pool (issues #159/#160): hardware reset returns it to the
     // power-on state; the device RESET command (vm_reset) frees every slot
     // and bumps each generation, so same-session handles go stale.
     heap pool(.clk(clk),.reset(reset),.invalidate(vm_reset),.req(heap_req),
-        .op(heap_op),.handle(heap_handle),.value(heap_value),
+        .op(heap_op),.handle(heap_handle),.value(heap_value),.obj_type(heap_type),
         .exhausted(heap_exhausted),.live_handle(heap_live_handle),
-        .result(heap_result));
+        .type_ok(heap_type_ok),.stored_type_ok(heap_stored_type_ok),
+        .result(heap_result),.slot_type(heap_slot_type),
+        .slot_index(heap_slot_index));
 endmodule

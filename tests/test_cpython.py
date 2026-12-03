@@ -17,6 +17,9 @@ from fpga_python.cli import main
 from fpga_python.constants import (
     ConstantEnvelope, ConstantRecord, INT_MAX, INT_MIN, KIND_INT32,
 )
+from fpga_python.object_types import (
+    BOOL, INTEGER, MAX_TYPE_ID, NONE, type_payload_domain,
+)
 from fpga_python.cpython import (CPythonImage, CPythonBundle, compile_function,
                                  compile_module, function_constants, load_image,
                                   integer_argument, VERSION_WORD)
@@ -25,7 +28,7 @@ from fpga_python._cpython_instructions import (
 )
 from fpga_python.transport import (
     Decoder, Frame, encode_frame, ProtocolError, RESET, UPLOAD, UPLOAD_CONSTANTS,
-    HEAP_ALLOC, HEAP_READ, HEAP_WRITE, HEAP_RELEASE,
+    HEAP_ALLOC, HEAP_READ, HEAP_WRITE, HEAP_RELEASE, HEAP_TYPE,
     RUN, GET_STATUS, REPLY, OUTPUT, DONE,
 )
 from sim.run_system import run_actions
@@ -1010,7 +1013,7 @@ class NativeLoadConstSystemTests(NativeSystemCase):
 
 
 class NativeHeapSystemTests(NativeSystemCase):
-    """Issue #159: bounded fixed-size heap allocator with validated handles."""
+    """Issues #159/#160: bounded heap allocator with typed object headers."""
 
     def heap_reply(self, frames, sequence, command, status=0):
         replies = [f for f in frames if f.kind == REPLY and f.sequence == sequence]
@@ -1018,8 +1021,8 @@ class NativeHeapSystemTests(NativeSystemCase):
         self.assertEqual(replies[0].payload[:2], bytes([command, status]))
         return replies[0].payload[2:]
 
-    def alloc(self, sequence, value):
-        return self.command(HEAP_ALLOC, sequence, struct.pack('<i', value))
+    def alloc(self, sequence, value, type_id=INTEGER):
+        return self.command(HEAP_ALLOC, sequence, struct.pack('<Bi', type_id, value))
 
     def read(self, sequence, handle):
         return self.command(HEAP_READ, sequence, struct.pack('<I', handle))
@@ -1029,6 +1032,12 @@ class NativeHeapSystemTests(NativeSystemCase):
 
     def release(self, sequence, handle):
         return self.command(HEAP_RELEASE, sequence, struct.pack('<I', handle))
+
+    def type_read(self, sequence, handle):
+        return self.command(HEAP_TYPE, sequence, struct.pack('<I', handle))
+
+    def heap_type_reply(self, frames, sequence, status=0):
+        return struct.unpack('<BB', self.heap_reply(frames, sequence, HEAP_TYPE, status))
 
     def test_concrete_example_allocate_release_and_reuse(self):
         # One fixed-size slot: allocate, read and rewrite it, release it,
@@ -1127,13 +1136,13 @@ class NativeHeapSystemTests(NativeSystemCase):
         actions += self.alloc(2, -5)
         actions += [('send', encode_frame(Frame(RUN, 3, struct.pack('<Iii', 500, 20, 22)))),
                     ('wait', 100)]
-        actions += [('send', encode_frame(Frame(HEAP_READ, 4, struct.pack('<I', 0)))),
+        actions += [('send', encode_frame(Frame(HEAP_TYPE, 4, struct.pack('<I', 0)))),
                     ('wait', 100)]
         actions += [('send', encode_frame(Frame(GET_STATUS, 5))), ('wait', 1500)]
         actions += self.read(6, 0)
         frames, _ = self.simulate(actions)
         self.heap_reply(frames, 2, HEAP_ALLOC)
-        self.heap_reply(frames, 4, HEAP_READ, 6)       # BUSY while running
+        self.heap_reply(frames, 4, HEAP_TYPE, 6)     # BUSY while running
         state = self.snapshot(frames, 5)
         self.assertEqual(state[0], 2)                  # RUNNING
         self.assertEqual(state[1], 1)                 # heap owns no image bit
@@ -1150,16 +1159,19 @@ class NativeHeapSystemTests(NativeSystemCase):
         actions += self.command(UPLOAD_CONSTANTS, 2, envelope.to_bytes())
         actions += self.alloc(3, -5)
         actions += self.read(4, 0)
-        actions += self.command(GET_STATUS, 5)
-        actions += self.command(RUN, 6, struct.pack('<Iii', 100, 20, 22))
+        actions += self.type_read(5, 0)
+        actions += self.command(GET_STATUS, 6)
+        actions += self.command(RUN, 7, struct.pack('<Iii', 100, 20, 22))
         frames, _ = self.simulate(actions)
         self.heap_reply(frames, 3, HEAP_ALLOC)
         self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 4, HEAP_READ))[0], -5)
-        self.assertEqual(self.snapshot(frames, 5)[1], 3)  # image and constants intact
-        self.assertEqual(self.completion(frames, 6)[0], [namespace['add'](20, 22)])
+        self.assertEqual(self.heap_type_reply(frames, 5), (INTEGER, 0))
+        self.assertEqual(self.snapshot(frames, 6)[1], 3)  # image and constants intact
+        self.assertEqual(self.completion(frames, 7)[0], [namespace['add'](20, 22)])
 
     def test_heap_payload_lengths_are_rejected_without_state_change(self):
-        for kind, payload in ((HEAP_ALLOC, b''), (HEAP_READ, bytes(5)),
+        for kind, payload in ((HEAP_ALLOC, b''), (HEAP_ALLOC, bytes(4)),
+                              (HEAP_TYPE, bytes(5)), (HEAP_READ, bytes(5)),
                               (HEAP_WRITE, bytes(4)), (HEAP_RELEASE, bytes(8))):
             with self.subTest(kind=kind, length=len(payload)):
                 actions = self.command(kind, 1, payload)
@@ -1169,6 +1181,76 @@ class NativeHeapSystemTests(NativeSystemCase):
                 # The rejected command allocated nothing.
                 self.assertEqual(
                     struct.unpack('<I', self.heap_reply(frames, 2, HEAP_ALLOC))[0], 0)
+
+    def test_live_slot_reports_type_and_identity(self):
+        # Concrete example: a live slot reports its type, alias handles share
+        # one identity, and distinct live slots never do.
+        actions = self.alloc(1, -5, INTEGER)
+        actions += self.type_read(2, 0)              # the slot's type and index
+        actions += self.type_read(3, 0)              # the same handle again: alias
+        actions += self.alloc(4, -5, INTEGER)        # an equal but distinct object
+        actions += self.type_read(5, 1)
+        actions += self.write(6, 0, 7)               # a write through the alias copy
+        actions += self.read(7, 0)                   # is visible through the original
+        actions += self.release(8, 0)
+        actions += self.type_read(9, 0)             # stale handle
+        frames, _ = self.simulate(actions)
+        self.assertEqual(self.heap_type_reply(frames, 2), (INTEGER, 0))
+        self.assertEqual(self.heap_type_reply(frames, 3), (INTEGER, 0))
+        self.assertEqual(self.heap_type_reply(frames, 5), (INTEGER, 1))
+        self.heap_reply(frames, 6, HEAP_WRITE)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 7, HEAP_READ))[0], 7)
+        self.heap_reply(frames, 8, HEAP_RELEASE)
+        self.heap_reply(frames, 9, HEAP_TYPE, 12)
+
+    def test_builtin_type_registry_domains(self):
+        # BOOL and NONE payload domains are pinned to the CPython 3.14.4
+        # value domain: int(True)/int(False) and the none singleton's zero.
+        self.assertEqual((int(True), int(False)), (1, 0))
+        actions = self.alloc(1, INT_MIN, INTEGER)    # any int32 fits INTEGER
+        actions += self.alloc(2, INT_MAX, INTEGER)
+        actions += self.alloc(3, int(False), BOOL)
+        actions += self.alloc(4, int(True), BOOL)
+        actions += self.alloc(5, 0, NONE)
+        actions += self.type_read(6, 0)
+        actions += self.type_read(7, 3)
+        actions += self.type_read(8, 4)
+        actions += self.read(9, 3)
+        frames, _ = self.simulate(actions)
+        for sequence in range(1, 6):
+            self.heap_reply(frames, sequence, HEAP_ALLOC)
+        self.assertEqual(self.heap_type_reply(frames, 6), (INTEGER, 0))
+        self.assertEqual(self.heap_type_reply(frames, 7), (BOOL, 3))
+        self.assertEqual(self.heap_type_reply(frames, 8), (NONE, 4))
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 9, HEAP_READ))[0], 1)
+
+    def test_unknown_types_and_bad_domains_reject_without_state_change(self):
+        cases = [(MAX_TYPE_ID + 1, 0), (7, 0), (255, -1),
+                 (BOOL, 7), (BOOL, -1), (NONE, 1), (NONE, INT_MIN)]
+        for sequence, (type_id, value) in enumerate(cases, 1):
+            actions = self.alloc(sequence, value, type_id)
+            frames, _ = self.simulate(actions)
+            self.heap_reply(frames, sequence, HEAP_ALLOC, 13)  # BAD_TYPE
+        # The host codec refuses the same inputs before any byte is sent.
+        for type_id, value in cases:
+            with self.subTest(case=(type_id, value)):
+                self.assertFalse(type_payload_domain(type_id, value))
+        # Nothing was committed: the first valid allocation still takes slot 0.
+        frames, _ = self.simulate(self.alloc(1, 5, INTEGER))
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 1, HEAP_ALLOC))[0], 0)
+
+    def test_reset_invalidates_typed_handles(self):
+        actions = self.alloc(1, 1, BOOL)
+        actions += self.command(RESET, 2)
+        actions += self.type_read(3, 0)
+        actions += self.alloc(4, 0, NONE)
+        actions += self.type_read(5, 0x10)
+        frames, _ = self.simulate(actions)
+        self.heap_reply(frames, 1, HEAP_ALLOC)
+        self.heap_reply(frames, 2, RESET)
+        self.heap_reply(frames, 3, HEAP_TYPE, 12)    # pre-reset handle stale
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 4, HEAP_ALLOC))[0], 0x10)
+        self.assertEqual(self.heap_type_reply(frames, 5), (NONE, 0))
 
 
 

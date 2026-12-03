@@ -24,15 +24,19 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
     // any new record is staged (issue #157/#79 ownership).
     output reg constants_valid,
     output wire constant_map_clear,
-    // Bounded heap service (issue #159): one registered request pulse per
-    // framed command while the device is idle; the combinational status and
-    // result are judged in the following HEAP_SERVICE cycle.
+    // Bounded heap service (issues #159/#160): one registered request pulse
+    // per framed command while the device is idle; the combinational status
+    // and result are judged in the following HEAP_SERVICE cycle.
     output reg heap_req,
-    output reg [1:0] heap_op,
+    output reg [2:0] heap_op,
     output reg [31:0] heap_handle, heap_value,
+    output reg [7:0] heap_type,
     input wire heap_exhausted,
     input wire heap_live_handle,
+    input wire heap_type_ok, heap_stored_type_ok,
     input wire [31:0] heap_result,
+    input wire [7:0] heap_slot_type,
+    input wire [3:0] heap_slot_index,
     input wire vm_busy, vm_done,
     input wire [3:0] vm_status,
     input wire [31:0] instruction_count, cycle_count,
@@ -50,10 +54,13 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
     localparam CONSTANT_MAGIC = 32'h54435043;   // "CPCT" little-endian
     localparam CONSTANT_VERSION = 32'd1;
     localparam HEAP_ALLOC_CMD = 8'd6, HEAP_READ_CMD = 8'd7,
-               HEAP_WRITE_CMD = 8'd8, HEAP_RELEASE_CMD = 8'd9;
-    localparam HEAP_OP_ALLOC = 2'd0, HEAP_OP_READ = 2'd1,
-               HEAP_OP_WRITE = 2'd2, HEAP_OP_RELEASE = 2'd3;
-    localparam HEAP_EXHAUSTED_STATUS = 8'd11, BAD_HANDLE_STATUS = 8'd12;
+               HEAP_WRITE_CMD = 8'd8, HEAP_RELEASE_CMD = 8'd9,
+               HEAP_TYPE_CMD = 8'd10;
+    localparam HEAP_OP_ALLOC = 3'd0, HEAP_OP_READ = 3'd1,
+               HEAP_OP_WRITE = 3'd2, HEAP_OP_RELEASE = 3'd3,
+               HEAP_OP_TYPE = 3'd4;
+    localparam HEAP_EXHAUSTED_STATUS = 8'd11, BAD_HANDLE_STATUS = 8'd12,
+               BAD_TYPE_STATUS = 8'd13;
     reg [3:0] state;
     // Only the transport and image headers need random access. Instruction
     // bytes are packed during reception into a single-read-port staging RAM.
@@ -355,7 +362,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
             last_status <= 8'hff; last_instructions <= 0; last_cycles <= 0;
             constants_valid <= 0;
             heap_req <= 0; heap_op <= HEAP_OP_ALLOC;
-            heap_handle <= 0; heap_value <= 0;
+            heap_handle <= 0; heap_value <= 0; heap_type <= 8'd0;
         end else begin
             vm_reset <= 0; vm_start <= 0; consume_frame <= 0;
             heap_req <= 0;
@@ -421,16 +428,20 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                                 end
                             end
                             HEAP_ALLOC_CMD: begin
-                                // HEAP_ALLOC <i initial>: the lowest free slot
-                                // is born written; a full pool reports
-                                // HEAP_EXHAUSTED without changing any state.
+                                // HEAP_ALLOC <Bi type,value>: the lowest free
+                                // slot is born written with the requested
+                                // builtin type header; a full pool reports
+                                // HEAP_EXHAUSTED and an unregistered type or
+                                // out-of-domain payload reports BAD_TYPE,
+                                // both without changing any state.
                                 if (CPYTHON == 0) reply(HEAP_ALLOC_CMD,incoming_seq,8'd3);
-                                else if (incoming_length != 16'd4) reply(HEAP_ALLOC_CMD,incoming_seq,8'd4);
+                                else if (incoming_length != 16'd5) reply(HEAP_ALLOC_CMD,incoming_seq,8'd4);
                                 else if (vm_busy || run_active) reply(HEAP_ALLOC_CMD,incoming_seq,8'd6);
                                 else begin
                                     heap_op <= HEAP_OP_ALLOC;
                                     heap_handle <= 32'd0;
-                                    heap_value <= frame_word(5'd6);
+                                    heap_type <= frame[6];
+                                    heap_value <= frame_word(5'd7);
                                     heap_req <= 1; state <= HEAP_SERVICE;
                                 end
                             end
@@ -443,6 +454,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                                     heap_op <= HEAP_OP_READ;
                                     heap_handle <= frame_word(5'd6);
                                     heap_value <= 32'd0;
+                                    heap_type <= 8'd0;
                                     heap_req <= 1; state <= HEAP_SERVICE;
                                 end
                             end
@@ -456,6 +468,7 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                                     heap_op <= HEAP_OP_WRITE;
                                     heap_handle <= frame_word(5'd6);
                                     heap_value <= frame_word(5'd10);
+                                    heap_type <= 8'd0;
                                     heap_req <= 1; state <= HEAP_SERVICE;
                                 end
                             end
@@ -470,6 +483,23 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                                     heap_op <= HEAP_OP_RELEASE;
                                     heap_handle <= frame_word(5'd6);
                                     heap_value <= 32'd0;
+                                    heap_type <= 8'd0;
+                                    heap_req <= 1; state <= HEAP_SERVICE;
+                                end
+                            end
+                            HEAP_TYPE_CMD: begin
+                                // HEAP_TYPE <I handle>: a live slot reports its
+                                // builtin type ID and its slot index, so alias
+                                // handles share one identity while distinct
+                                // live slots never do.
+                                if (CPYTHON == 0) reply(HEAP_TYPE_CMD,incoming_seq,8'd3);
+                                else if (incoming_length != 16'd4) reply(HEAP_TYPE_CMD,incoming_seq,8'd4);
+                                else if (vm_busy || run_active) reply(HEAP_TYPE_CMD,incoming_seq,8'd6);
+                                else begin
+                                    heap_op <= HEAP_OP_TYPE;
+                                    heap_handle <= frame_word(5'd6);
+                                    heap_value <= 32'd0;
+                                    heap_type <= 8'd0;
                                     heap_req <= 1; state <= HEAP_SERVICE;
                                 end
                             end
@@ -557,20 +587,34 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                     // commits at its end; the combinational status below
                     // already describes that outcome, so the reply is built
                     // here exactly once. ALLOC and READ return the handle or
-                    // payload as four extra reply bytes.
-                    if (heap_op == HEAP_OP_ALLOC && heap_exhausted)
+                    // payload as four extra reply bytes, TYPE the type ID
+                    // and slot index as two.
+                    if (heap_op == HEAP_OP_ALLOC && !heap_type_ok)
+                        reply(HEAP_ALLOC_CMD,command_seq,BAD_TYPE_STATUS);
+                    else if (heap_op == HEAP_OP_ALLOC && heap_exhausted)
                         reply(HEAP_ALLOC_CMD,command_seq,HEAP_EXHAUSTED_STATUS);
-                    else if (heap_op != HEAP_OP_ALLOC && !heap_live_handle)
-                        reply(8'd6 + {6'd0,heap_op},command_seq,BAD_HANDLE_STATUS);
+                    else if (heap_op == HEAP_OP_RELEASE && !heap_live_handle)
+                        reply(HEAP_RELEASE_CMD,command_seq,BAD_HANDLE_STATUS);
+                    else if (heap_op != HEAP_OP_ALLOC && heap_op != HEAP_OP_RELEASE &&
+                             (!heap_live_handle || !heap_stored_type_ok))
+                        reply(8'd6 + {5'd0,heap_op},command_seq,BAD_HANDLE_STATUS);
                     else if (heap_op == HEAP_OP_ALLOC || heap_op == HEAP_OP_READ) begin
-                        reply(8'd6 + {6'd0,heap_op},command_seq,8'd0);
+                        reply(8'd6 + {5'd0,heap_op},command_seq,8'd0);
                         begin_packet(8'h81,command_seq,6'd6);
-                        packet[6] <= 8'd6 + {6'd0,heap_op};
+                        packet[6] <= 8'd6 + {5'd0,heap_op};
                         packet[7] <= 8'd0;
                         packet_word(6'd8,heap_result);
                     end
+                    else if (heap_op == HEAP_OP_TYPE) begin
+                        reply(HEAP_TYPE_CMD,command_seq,8'd0);
+                        begin_packet(8'h81,command_seq,6'd4);
+                        packet[6] <= HEAP_TYPE_CMD;
+                        packet[7] <= 8'd0;
+                        packet[8] <= heap_slot_type;
+                        packet[9] <= {4'd0,heap_slot_index};
+                    end
                     else
-                        reply(8'd6 + {6'd0,heap_op},command_seq,8'd0);
+                        reply(8'd6 + {5'd0,heap_op},command_seq,8'd0);
                 end
                 CRC_BUILD: begin
                     if (crc_index < packet_length) begin
