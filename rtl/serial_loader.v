@@ -24,9 +24,11 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
     // any new record is staged (issue #157/#79 ownership).
     output reg constants_valid,
     output wire constant_map_clear,
-    // Bounded heap service (issues #159/#160): one registered request pulse
-    // per framed command while the device is idle; the combinational status
-    // and result are judged in the following HEAP_SERVICE cycle.
+    // Bounded heap service (issues #159/#160/#162): one registered request
+    // pulse per framed command while the device is idle; the combinational
+    // status and result are judged in the following HEAP_SERVICE cycle.
+    // heap_slot_owners/heap_owner_overflow serve RETAIN's owner count and
+    // 255-owner ceiling.
     output reg heap_req,
     output reg [2:0] heap_op,
     output reg [31:0] heap_handle, heap_value,
@@ -37,6 +39,8 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
     input wire [31:0] heap_result,
     input wire [7:0] heap_slot_type,
     input wire [3:0] heap_slot_index,
+    input wire [7:0] heap_slot_owners,
+    input wire heap_owner_overflow,
     input wire vm_busy, vm_done,
     input wire [3:0] vm_status,
     input wire [31:0] instruction_count, cycle_count,
@@ -56,12 +60,12 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
     localparam HEAP_ALLOC_CMD = 8'd6, HEAP_READ_CMD = 8'd7,
                HEAP_WRITE_CMD = 8'd8, HEAP_RELEASE_CMD = 8'd9,
                HEAP_TYPE_CMD = 8'd10, HEAP_BOX_CMD = 8'd11,
-               HEAP_UNBOX_CMD = 8'd12;
+               HEAP_UNBOX_CMD = 8'd12, HEAP_RETAIN_CMD = 8'd13;
     localparam HEAP_OP_ALLOC = 3'd0, HEAP_OP_READ = 3'd1,
                HEAP_OP_WRITE = 3'd2, HEAP_OP_RELEASE = 3'd3,
-               HEAP_OP_TYPE = 3'd4;
+               HEAP_OP_TYPE = 3'd4, HEAP_OP_RETAIN = 3'd5;
     localparam HEAP_EXHAUSTED_STATUS = 8'd11, BAD_HANDLE_STATUS = 8'd12,
-               BAD_TYPE_STATUS = 8'd13;
+               BAD_TYPE_STATUS = 8'd13, OWNER_OVERFLOW_STATUS = 8'd14;
     // The one boxed-int32 object type, mirroring object_types.py (#161).
     localparam OBJECT_INTEGER = 8'd0;
     reg [3:0] state;
@@ -527,6 +531,24 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                                     heap_req <= 1; state <= HEAP_SERVICE;
                                 end
                             end
+                            HEAP_RETAIN_CMD: begin
+                                // HEAP_RETAIN <I handle>: add one owner to the
+                                // live slot's object (#162). The reply reports
+                                // the new owner count; a live object already
+                                // owned by 255 owners reports OWNER_OVERFLOW
+                                // with nothing committed, so the bounded
+                                // count never wraps.
+                                if (CPYTHON == 0) reply(HEAP_RETAIN_CMD,incoming_seq,8'd3);
+                                else if (incoming_length != 16'd4) reply(HEAP_RETAIN_CMD,incoming_seq,8'd4);
+                                else if (vm_busy || run_active) reply(HEAP_RETAIN_CMD,incoming_seq,8'd6);
+                                else begin
+                                    heap_op <= HEAP_OP_RETAIN; heap_cmd <= HEAP_RETAIN_CMD;
+                                    heap_handle <= frame_word(5'd6);
+                                    heap_value <= 32'd0;
+                                    heap_type <= 8'd0;
+                                    heap_req <= 1; state <= HEAP_SERVICE;
+                                end
+                            end
                             HEAP_TYPE_CMD: begin
                                 // HEAP_TYPE <I handle>: a live slot reports its
                                 // builtin type ID and its slot index, so alias
@@ -629,9 +651,13 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                     // here exactly once, echoing the initiating command.
                     // ALLOC/BOX and READ/UNBOX return the handle or payload as
                     // four extra reply bytes, TYPE the type ID and slot index
-                    // as two. UNBOX re-checks the stored header's type: a
-                    // live non-INTEGER object never yields its payload as an
-                    // int32 value.
+                    // as two, RETAIN the new owner count as four. UNBOX
+                    // re-checks the stored header's type: a live non-INTEGER
+                    // object never yields its payload as an int32 value.
+                    // RELEASE stays status-only: it drops one owner, and the
+                    // slot is freed only with the final owner (#162), so a
+                    // non-freeing release is indistinguishable here and its
+                    // liveness stays observable through READ/TYPE.
                     if (heap_op == HEAP_OP_ALLOC && !heap_type_ok)
                         reply(heap_cmd,command_seq,BAD_TYPE_STATUS);
                     else if (heap_op == HEAP_OP_ALLOC && heap_exhausted)
@@ -643,6 +669,15 @@ module serial_loader #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000,
                         reply(heap_cmd,command_seq,BAD_HANDLE_STATUS);
                     else if (heap_cmd == HEAP_UNBOX_CMD && heap_slot_type != OBJECT_INTEGER)
                         reply(HEAP_UNBOX_CMD,command_seq,BAD_TYPE_STATUS);
+                    else if (heap_op == HEAP_OP_RETAIN && heap_owner_overflow)
+                        reply(heap_cmd,command_seq,OWNER_OVERFLOW_STATUS);
+                    else if (heap_op == HEAP_OP_RETAIN) begin
+                        reply(heap_cmd,command_seq,8'd0);
+                        begin_packet(8'h81,command_seq,6'd6);
+                        packet[6] <= heap_cmd;
+                        packet[7] <= 8'd0;
+                        packet_word(6'd8,{24'd0,heap_slot_owners + 8'd1});
+                    end
                     else if (heap_op == HEAP_OP_ALLOC || heap_op == HEAP_OP_READ) begin
                         reply(heap_cmd,command_seq,8'd0);
                         begin_packet(8'h81,command_seq,6'd6);

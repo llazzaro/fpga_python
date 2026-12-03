@@ -29,7 +29,7 @@ from fpga_python._cpython_instructions import (
 from fpga_python.transport import (
     Decoder, Frame, encode_frame, ProtocolError, RESET, UPLOAD, UPLOAD_CONSTANTS,
     HEAP_ALLOC, HEAP_READ, HEAP_WRITE, HEAP_RELEASE, HEAP_TYPE,
-    HEAP_BOX, HEAP_UNBOX, RUN, GET_STATUS, REPLY, OUTPUT, DONE,
+    HEAP_BOX, HEAP_UNBOX, HEAP_RETAIN, RUN, GET_STATUS, REPLY, OUTPUT, DONE,
 )
 from sim.run_system import run_actions
 
@@ -1013,7 +1013,7 @@ class NativeLoadConstSystemTests(NativeSystemCase):
 
 
 class NativeHeapServiceCase(NativeSystemCase):
-    """Shared framed heap-service helpers for issues #159/#160/#161."""
+    """Shared framed heap-service helpers for issues #159/#160/#161/#162."""
     def alloc(self, sequence, value, type_id=INTEGER):
         return self.command(HEAP_ALLOC, sequence, struct.pack('<Bi', type_id, value))
 
@@ -1028,6 +1028,9 @@ class NativeHeapServiceCase(NativeSystemCase):
 
     def heap_type_reply(self, frames, sequence, status=0):
         return struct.unpack('<BB', self.heap_reply(frames, sequence, HEAP_TYPE, status))
+
+    def retain(self, sequence, handle):
+        return self.command(HEAP_RETAIN, sequence, struct.pack('<I', handle))
 
     def read(self, sequence, handle):
         return self.command(HEAP_READ, sequence, struct.pack('<I', handle))
@@ -1159,7 +1162,8 @@ class NativeHeapSystemTests(NativeHeapServiceCase):
         for kind, payload in ((HEAP_ALLOC, b''), (HEAP_ALLOC, bytes(4)),
                               (HEAP_TYPE, bytes(5)), (HEAP_READ, bytes(5)),
                               (HEAP_WRITE, bytes(4)), (HEAP_RELEASE, bytes(8)),
-                              (HEAP_BOX, bytes(5)), (HEAP_UNBOX, bytes(3))):
+                              (HEAP_BOX, bytes(5)), (HEAP_UNBOX, bytes(3)),
+                              (HEAP_RETAIN, bytes(5)), (HEAP_RETAIN, bytes(3))):
             with self.subTest(kind=kind, length=len(payload)):
                 actions = self.command(kind, 1, payload)
                 actions += self.alloc(2, -5)
@@ -1373,6 +1377,345 @@ class NativeHeapBoxSystemTests(NativeHeapServiceCase):
         # The allocation survives the completed run untouched.
         self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 7, HEAP_READ))[0], -5)
         self.assertEqual(self.completion(frames, 3)[0], [880])
+
+class NativeHeapOwnershipSystemTests(NativeHeapServiceCase):
+    """Issue #162: reference ownership for boxed heap objects."""
+
+    def test_duplicate_release_concrete_example(self):
+        # Duplicating then releasing a boxed integer frees it only after
+        # the final owner is released: one box, one retained alias owner,
+        # and the box stays reachable until the second release.
+        actions = self.box(1, -7)
+        actions += self.retain(2, 0)
+        actions += self.release(3, 0)               # one owner left: alive
+        actions += self.unbox(4, 0)
+        actions += self.type_read(5, 0)             # identity intact
+        actions += self.write(6, 0, 5)              # alias writes stay visible
+        actions += self.unbox(7, 0)
+        actions += self.release(8, 0)               # the final owner frees it
+        actions += self.unbox(9, 0)
+        actions += self.release(10, 0)              # a further release is stale
+        actions += self.alloc(11, 5, INTEGER)       # reuse under a new generation
+        actions += self.unbox(12, 0x10)
+        frames, _ = self.simulate(actions)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 1, HEAP_BOX))[0], 0)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 2, HEAP_RETAIN))[0], 2)
+        self.heap_reply(frames, 3, HEAP_RELEASE)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 4, HEAP_UNBOX))[0], -7)
+        self.assertEqual(self.heap_type_reply(frames, 5), (INTEGER, 0))
+        self.heap_reply(frames, 6, HEAP_WRITE)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 7, HEAP_UNBOX))[0], 5)
+        self.heap_reply(frames, 8, HEAP_RELEASE)
+        self.heap_reply(frames, 9, HEAP_UNBOX, 12)   # freed: BAD_HANDLE
+        self.heap_reply(frames, 10, HEAP_RELEASE, 12)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 11, HEAP_ALLOC))[0], 0x10)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 12, HEAP_UNBOX))[0], 5)
+
+    def test_retain_validates_handles_and_failures_commit_nothing(self):
+        # Retain validates like every handle operation: stale,
+        # never-allocated and malformed handles report BAD_HANDLE, and the
+        # failed operations leave the live object's owner count untouched.
+        actions = self.retain(1, 0)                  # fresh pool: nothing live
+        actions += self.box(2, -7)
+        for sequence, handle in ((3, 0x10), (4, 1 << 20), (5, 1 << 31), (6, 15)):
+            actions += self.retain(sequence, handle)
+        actions += self.retain(7, 0)                # still one owner
+        actions += self.retain(8, 0)                # then two, then three
+        actions += self.release(9, 0) + self.release(10, 0)
+        actions += self.release(11, 0)              # the third release frees it
+        actions += self.unbox(12, 0)
+        frames, _ = self.simulate(actions)
+        self.heap_reply(frames, 1, HEAP_RETAIN, 12)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 2, HEAP_BOX))[0], 0)
+        for sequence in range(3, 7):
+            self.heap_reply(frames, sequence, HEAP_RETAIN, 12)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 7, HEAP_RETAIN))[0], 2)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 8, HEAP_RETAIN))[0], 3)
+        for sequence in (9, 10, 11):
+            self.heap_reply(frames, sequence, HEAP_RELEASE)
+        self.heap_reply(frames, 12, HEAP_UNBOX, 12)
+
+    def test_owner_ceiling_refuses_the_256th_retain(self):
+        # The owner count is bounded 1..255 and never wraps: 254 retains
+        # take a born box to 255 owners, the 256th retain is refused with
+        # OWNER_OVERFLOW and commits nothing (a release then retain recovers
+        # exactly 255), and RESET drops every owner at once.
+        actions = self.box(1, 7)
+        for index in range(254):
+            actions += self.retain(2 + index, 0)
+        actions += self.retain(256, 0)               # 256th owner: refused
+        actions += self.unbox(257, 0)               # object intact and live
+        actions += self.release(258, 0)              # back to 254 owners
+        actions += self.retain(259, 0)              # recovery proves the
+        actions += self.command(RESET, 260)          # refused retain committed
+        actions += self.unbox(261, 0)                # no owner survives RESET
+        actions += self.alloc(262, 9, INTEGER)       # slot 0, next generation
+        frames, _ = self.simulate(actions)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 1, HEAP_BOX))[0], 0)
+        for index in range(254):                    # counts climb 2..255
+            self.assertEqual(struct.unpack(
+                '<I', self.heap_reply(frames, 2 + index, HEAP_RETAIN))[0], 2 + index)
+        self.heap_reply(frames, 256, HEAP_RETAIN, 14)   # OWNER_OVERFLOW
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 257, HEAP_UNBOX))[0], 7)
+        self.heap_reply(frames, 258, HEAP_RELEASE)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 259, HEAP_RETAIN))[0], 255)
+        self.heap_reply(frames, 260, RESET)
+        self.heap_reply(frames, 261, HEAP_UNBOX, 12)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 262, HEAP_ALLOC))[0], 0x10)
+
+    def test_final_owner_accounting_across_registered_types(self):
+        # Ownership is one mechanism over every registered type — the
+        # extension point for later epic #148 children: INTEGER, BOOL and
+        # NONE objects each keep exactly their retained owners alive and
+        # free with the final release only.
+        actions = self.alloc(1, INT_MIN, INTEGER)
+        actions += self.alloc(2, int(True), BOOL)
+        actions += self.alloc(3, 0, NONE)
+        for base, handle in ((4, 0), (6, 1), (8, 2)):
+            actions += self.retain(base, handle) + self.retain(base + 1, handle)
+        for base, handle in ((10, 0), (12, 1), (14, 2)):
+            actions += self.release(base, handle) + self.release(base + 1, handle)
+        actions += self.type_read(16, 0) + self.type_read(17, 1) + self.type_read(18, 2)
+        actions += self.read(19, 1)
+        actions += self.release(20, 0) + self.release(21, 1) + self.release(22, 2)
+        actions += self.type_read(23, 0) + self.unbox(24, 0) + self.read(25, 2)
+        frames, _ = self.simulate(actions)
+        for sequence in range(1, 4):
+            self.heap_reply(frames, sequence, HEAP_ALLOC)
+        for sequence in (4, 6, 8):                  # each object reaches
+            self.assertEqual(struct.unpack(         # two owners, then three
+                '<I', self.heap_reply(frames, sequence, HEAP_RETAIN))[0], 2)
+        for sequence in (5, 7, 9):
+            self.assertEqual(struct.unpack(
+                '<I', self.heap_reply(frames, sequence, HEAP_RETAIN))[0], 3)
+        for sequence in range(10, 16):              # partial releases keep
+            self.heap_reply(frames, sequence, HEAP_RELEASE)   # every object live
+        self.assertEqual(self.heap_type_reply(frames, 16), (INTEGER, 0))
+        self.assertEqual(self.heap_type_reply(frames, 17), (BOOL, 1))
+        self.assertEqual(self.heap_type_reply(frames, 18), (NONE, 2))
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 19, HEAP_READ))[0], 1)
+        for sequence in (20, 21, 22):               # the final owners free
+            self.heap_reply(frames, sequence, HEAP_RELEASE)
+        self.heap_reply(frames, 23, HEAP_TYPE, 12)
+        self.heap_reply(frames, 24, HEAP_UNBOX, 12)
+        self.heap_reply(frames, 25, HEAP_READ, 12)
+
+    def test_ownership_is_busy_during_run_and_survives_it(self):
+        # Two multiplies plus a NOP slide keep the core busy long enough
+        # for RETAIN and RELEASE to be recognized mid-run; both report
+        # BUSY without touching the pool, and the boxed object keeps its
+        # owners across the completed run.
+        code = (bytes([128, 0]) + bytes([86, 0, 86, 1, 44, 5]) + bytes(10)
+                + bytes([86, 0, 86, 1, 44, 5]) + bytes(10)
+                + bytes([27, 0]) * 104 + bytes([44, 0]) + bytes(10)
+                + bytes([35, 0]))
+        self.assertEqual(len(code), 256)
+        actions = self.command(UPLOAD, 1, CPythonImage(code).to_bytes())
+        actions += self.box(2, -7)
+        actions += self.retain(3, 0)                # two owners before the run
+        actions += [('send', encode_frame(Frame(RUN, 4, struct.pack('<Iii', 500, 20, 22)))),
+                    ('wait', 60)]
+        actions += [('send', encode_frame(Frame(HEAP_RETAIN, 5, struct.pack('<I', 0)))),
+                    ('wait', 60)]
+        actions += [('send', encode_frame(Frame(HEAP_RELEASE, 6, struct.pack('<I', 0)))),
+                    ('wait', 60)]
+        actions += [('send', encode_frame(Frame(GET_STATUS, 7))), ('wait', 1500)]
+        actions += self.unbox(8, 0)                  # ownership survived the run
+        actions += self.release(9, 0)                # one owner left
+        actions += self.unbox(10, 0)
+        actions += self.release(11, 0)               # the final owner frees it
+        actions += self.unbox(12, 0)
+        frames, _ = self.simulate(actions)
+        self.heap_reply(frames, 2, HEAP_BOX)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 3, HEAP_RETAIN))[0], 2)
+        self.heap_reply(frames, 5, HEAP_RETAIN, 6)   # BUSY while running
+        self.heap_reply(frames, 6, HEAP_RELEASE, 6)  # BUSY while running
+        state = self.snapshot(frames, 7)
+        self.assertEqual(state[0], 2)                # RUNNING
+        self.assertEqual(state[1], 1)                # heap owns no image bit
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 8, HEAP_UNBOX))[0], -7)
+        self.heap_reply(frames, 9, HEAP_RELEASE)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 10, HEAP_UNBOX))[0], -7)
+        self.heap_reply(frames, 11, HEAP_RELEASE)
+        self.heap_reply(frames, 12, HEAP_UNBOX, 12)
+        self.assertEqual(self.completion(frames, 4)[0], [880])
+
+class NativeHeapOwnershipSystemTests(NativeHeapServiceCase):
+    """Issue #162: ownership for boxed integer references."""
+
+    def test_concrete_example_duplicate_then_release(self):
+        # Box -7, duplicate it (a second owner), release once and still
+        # read -7, then release the final owner: only now does the object
+        # free, and the slot is reused under a new generation.
+        actions = self.box(1, -7)
+        actions += self.retain(2, 0)                   # duplicate: two owners
+        actions += self.release(3, 0)                 # one owner remains
+        actions += self.unbox(4, 0)                   # still live: -7
+        actions += self.type_read(5, 0)
+        actions += self.release(6, 0)                 # the final owner frees
+        actions += self.unbox(7, 0)                   # stale handle
+        actions += self.box(8, 9)                     # reuse, new generation
+        actions += self.unbox(9, 0x10)
+        frames, _ = self.simulate(actions)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 1, HEAP_BOX))[0], 0)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 2, HEAP_RETAIN))[0], 2)
+        self.heap_reply(frames, 3, HEAP_RELEASE)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 4, HEAP_UNBOX))[0], -7)
+        self.assertEqual(self.heap_type_reply(frames, 5), (INTEGER, 0))
+        self.heap_reply(frames, 6, HEAP_RELEASE)
+        self.heap_reply(frames, 7, HEAP_UNBOX, 12)    # freed only at the end
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 8, HEAP_BOX))[0], 0x10)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 9, HEAP_UNBOX))[0], 9)
+
+    def test_release_underflow_is_unreachable_and_never_frees_early(self):
+        # The count never underflows: reaching zero frees the slot and stales
+        # the handle first, so extra releases meet BAD_HANDLE. A retained
+        # object also never frees before its final owner.
+        actions = self.box(1, 5)
+        actions += self.retain(2, 0) + self.retain(3, 0)   # three owners
+        actions += self.release(4, 0)
+        actions += self.release(5, 0)
+        actions += self.unbox(6, 0)                   # one owner left: live
+        actions += self.release(7, 0)                 # frees now
+        actions += self.release(8, 0)                # underflow attempt
+        actions += self.release(9, 0)
+        actions += self.read(10, 0)
+        frames, _ = self.simulate(actions)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 2, HEAP_RETAIN))[0], 2)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 3, HEAP_RETAIN))[0], 3)
+        for sequence in (4, 5):
+            self.heap_reply(frames, sequence, HEAP_RELEASE)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 6, HEAP_UNBOX))[0], 5)
+        self.heap_reply(frames, 7, HEAP_RELEASE)
+        for sequence in (8, 9):
+            self.heap_reply(frames, sequence, HEAP_RELEASE, 12)  # stale
+        self.heap_reply(frames, 10, HEAP_READ, 12)
+
+    def test_retain_rejects_stale_and_malformed_without_state_change(self):
+        # Retain validates exactly like every other handle operation, and a
+        # refused retain commits nothing: the pool still starts fresh.
+        actions = self.retain(1, 0)                   # never allocated
+        actions += self.box(2, -7)
+        actions += self.retain(3, 0x10)              # stale generation
+        actions += self.retain(4, 1 << 20)           # malformed reserved bits
+        actions += self.retain(5, 1 << 31)
+        actions += self.release(6, 0)                # free the only owner
+        actions += self.retain(7, 0)                 # stale after release
+        actions += self.box(8, 7)
+        actions += self.retain(9, 0x10)
+        frames, _ = self.simulate(actions)
+        self.heap_reply(frames, 1, HEAP_RETAIN, 12)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 2, HEAP_BOX))[0], 0)
+        for sequence in (3, 4, 5):
+            self.heap_reply(frames, sequence, HEAP_RETAIN, 12)
+        self.heap_reply(frames, 6, HEAP_RELEASE)
+        self.heap_reply(frames, 7, HEAP_RETAIN, 12)
+        # The fresh box still starts from one owner despite the refusals.
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 8, HEAP_BOX))[0], 0x10)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 9, HEAP_RETAIN))[0], 2)
+
+    def test_owner_count_ceiling_refuses_the_256th_retain(self):
+        # The 8-bit count holds at most 255 owners; the 256th retain reports
+        # OWNER_OVERFLOW and commits nothing, then releasing one owner and
+        # retaining it back proves the count never wrapped.
+        actions = self.box(1, -1)                     # owner 1
+        for index in range(254):                      # owners 2..255
+            actions += self.retain(2 + index, 0)
+        actions += self.retain(256, 0)                # refused: overflow
+        actions += self.retain(257, 0)               # refused again
+        actions += self.release(258, 0)              # 254 owners left
+        actions += self.retain(259, 0)               # back to 255
+        actions += self.unbox(260, 0)                # still live throughout
+        frames, _ = self.simulate(actions)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 255, HEAP_RETAIN))[0], 255)
+        self.heap_reply(frames, 256, HEAP_RETAIN, 14)   # OWNER_OVERFLOW
+        self.heap_reply(frames, 257, HEAP_RETAIN, 14)
+        self.heap_reply(frames, 258, HEAP_RELEASE)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 259, HEAP_RETAIN))[0], 255)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 260, HEAP_UNBOX))[0], -1)
+
+    def test_aliases_and_later_types_share_the_ownership_mechanism(self):
+        # Any copy of one handle names the same owners, distinct objects
+        # never share them, and BOOL/NONE objects retain and release through
+        # the same claimed header byte (the extension point for later types).
+        actions = self.box(1, 3)
+        actions += self.box(2, 3)                    # equal value, distinct object
+        actions += self.retain(3, 1)                # only the second box gains
+        actions += self.release(4, 0)               # the first box frees at once
+        actions += self.unbox(5, 1)                 # the second is still live
+        actions += self.alloc(6, 1, BOOL)           # reuse: slot 0, generation 1
+        actions += self.alloc(7, 0, NONE)           # slot 2, generation 0
+        actions += self.retain(8, 0x10)             # the BOOL object gains an owner
+        actions += self.type_read(9, 0x10)
+        actions += self.retain(10, 2)               # the NONE object too
+        actions += self.release(11, 2)
+        actions += self.read(12, 2)                 # NONE keeps its final owner
+        frames, _ = self.simulate(actions)
+        handles = [struct.unpack('<I', self.heap_reply(frames, sequence, HEAP_BOX))[0]
+                   for sequence in (1, 2)]
+        self.assertEqual(handles, [0, 1])
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 3, HEAP_RETAIN))[0], 2)
+        self.heap_reply(frames, 4, HEAP_RELEASE)
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 5, HEAP_UNBOX))[0], 3)
+        bool_handle = struct.unpack('<I', self.heap_reply(frames, 6, HEAP_ALLOC))[0]
+        none_handle = struct.unpack('<I', self.heap_reply(frames, 7, HEAP_ALLOC))[0]
+        self.assertEqual((bool_handle, none_handle), (0x10, 2))
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 8, HEAP_RETAIN))[0], 2)
+        self.assertEqual(self.heap_type_reply(frames, 9), (BOOL, 0))
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 10, HEAP_RETAIN))[0], 2)
+        self.heap_reply(frames, 11, HEAP_RELEASE)
+        self.heap_reply(frames, 12, HEAP_READ)      # zero payload, still live
+
+    def test_reset_invalidates_ownership_with_the_pool(self):
+        # RESET frees every slot and bumps every generation: owners do not
+        # survive it, and the fresh round starts from one owner again.
+        actions = self.box(1, -7)
+        actions += self.retain(2, 0)
+        actions += self.command(RESET, 3)
+        actions += self.retain(4, 0)                # stale after reset
+        actions += self.box(5, 7)                   # slot 0, generation 1
+        actions += self.retain(6, 0x10)
+        frames, _ = self.simulate(actions)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 2, HEAP_RETAIN))[0], 2)
+        self.heap_reply(frames, 3, RESET)
+        self.heap_reply(frames, 4, HEAP_RETAIN, 12)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 5, HEAP_BOX))[0], 0x10)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 6, HEAP_RETAIN))[0], 2)
+
+    def test_ownership_is_busy_during_run_and_survives_it(self):
+        # Two multiplies plus a NOP slide keep the core busy long enough for
+        # RETAIN to be recognized mid-run; ownership survives the completed
+        # run untouched and immediate execution is unchanged.
+        code = (bytes([128, 0]) + bytes([86, 0, 86, 1, 44, 5]) + bytes(10)
+                + bytes([86, 0, 86, 1, 44, 5]) + bytes(10)
+                + bytes([27, 0]) * 104 + bytes([44, 0]) + bytes(10)
+                + bytes([35, 0]))
+        self.assertEqual(len(code), 256)
+        actions = self.command(UPLOAD, 1, CPythonImage(code).to_bytes())
+        actions += self.box(2, -7)
+        actions += self.retain(3, 0)
+        actions += [('send', encode_frame(Frame(RUN, 4, struct.pack('<Iii', 500, 20, 22)))),
+                    ('wait', 60)]
+        actions += [('send', encode_frame(Frame(HEAP_RETAIN, 5, struct.pack('<I', 0)))),
+                    ('wait', 60)]
+        actions += [('send', encode_frame(Frame(HEAP_RELEASE, 6, struct.pack('<I', 0)))),
+                    ('wait', 60)]
+        actions += [('send', encode_frame(Frame(GET_STATUS, 7))), ('wait', 1500)]
+        actions += self.unbox(8, 0)
+        actions += self.type_read(9, 0)
+        actions += self.command(RUN, 10, struct.pack('<Iii', 500, -7, 12))
+        frames, _ = self.simulate(actions)
+        self.assertEqual(struct.unpack('<I', self.heap_reply(frames, 3, HEAP_RETAIN))[0], 2)
+        self.heap_reply(frames, 5, HEAP_RETAIN, 6)    # BUSY while running
+        self.heap_reply(frames, 6, HEAP_RELEASE, 6)  # BUSY, nothing dropped
+        state = self.snapshot(frames, 7)
+        self.assertEqual(state[0], 2)                 # RUNNING
+        self.assertEqual(state[1], 1)                  # heap owns no image bit
+        # Two owners survive the completed run and the next one untouched.
+        self.assertEqual(struct.unpack('<i', self.heap_reply(frames, 8, HEAP_UNBOX))[0], -7)
+        self.assertEqual(self.heap_type_reply(frames, 9), (INTEGER, 0))
+        self.assertEqual(self.completion(frames, 4)[0], [880])
+        self.assertEqual(self.completion(frames, 10)[0], [-168])
 
 class NativeMultiplicationSystemTests(NativeSystemCase):
     def test_multiplication_full_width_boundaries_and_repeated_calls(self):

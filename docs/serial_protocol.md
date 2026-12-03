@@ -49,10 +49,11 @@ executes until the closing delimiter and all validation have succeeded.
 | `06` | HEAP_ALLOC | `<Bi` builtin type, initial value | Allocate the lowest free slot with that type header, born written; reply with its handle |
 | `07` | HEAP_READ | `<I` handle | Reply with the live slot's payload |
 | `08` | HEAP_WRITE | `<Ii` handle, value | Validate the handle, then store the value |
-| `09` | HEAP_RELEASE | `<I` handle | Free the slot and bump its generation; the handle goes stale |
+| `09` | HEAP_RELEASE | `<I` handle | Drop one owner: free the slot and bump its generation only when the final owner is released |
 | `0A` | HEAP_TYPE | `<I` handle | Reply with the live slot's builtin type ID and slot index |
 | `0B` | HEAP_BOX | `<i` value | Construct one fresh boxed-int32 object of the INTEGER type; reply with its handle |
 | `0C` | HEAP_UNBOX | `<I` handle | Type-checked access: reply with a boxed INTEGER slot's int32 value |
+| `0D` | HEAP_RETAIN | `<I` handle | Add one owner to the live slot's object; reply with the new owner count |
 
 RUN accepts a zero budget, which completes with VM TIMEOUT before executing any
 instruction. Each accepted RUN starts from PC zero with empty stack and
@@ -109,7 +110,7 @@ returns BAD_COMMAND. Executing `LOAD_CONST` against a missing or dropped
 extent faults the run with the VM's INVALID_ADDRESS status; it never serves
 a stale or unpublished value.
 
-## Bounded heap (commands 06-0C)
+## Bounded heap (commands 06-0D)
 
 Boxed signed-int32 values (commands 0B/0C, issue #161): INTEGER is the one
 heap object type that boxes an int32. HEAP_BOX `<i` is checked construction —
@@ -127,14 +128,35 @@ unboxing through either alias interchangeable. Allocation failure reports
 HEAP_EXHAUSTED and commits nothing; reusing a released slot requires the new
 generation's handle. Boxing never disturbs immediate integer execution:
 argument arithmetic, constant loading and their results are unchanged, and
-boxes survive runs. On the custom-operand bitstream commands 0B/0C stay
+boxes survive runs. On the custom-operand bitstream commands 0B-0D stay
 unknown and return BAD_COMMAND.
+
+Reference ownership (commands 09/0D, issue #162): the object header's high
+byte is an 8-bit owner count, and every heap object — HEAP_BOX and
+HEAP_ALLOC alike — is born with exactly one owner, so a live slot's count is
+1..255. HEAP_RETAIN `<I` adds one owner to the addressed live object and
+replies with the new count as a four-byte word; a live object already owned
+by 255 owners reports OWNER_OVERFLOW and commits nothing, so the bounded
+count never wraps. HEAP_RELEASE `<I` is the single ownership drop path: it
+removes one owner, and only the final owner's release frees the slot and
+bumps its generation. A release that leaves other owners is still acknowledged
+with zero status — the reply shape is unchanged — and the object stays
+reachable through READ/UNBOX/TYPE, so a duplicated then released object
+frees only after its final owner is released. The count never underflows:
+reaching zero frees the slot and stales the handle first, so any further
+release reports BAD_HANDLE, never a negative count. Any alias copy of a
+handle retains and releases the same object; ownership applies to every
+registered type, with the boxed INTEGER example the pinned path and the
+shared mechanism the extension point for later types. Failed retains
+(stale, malformed or overflowing) and BUSY ownership commands commit
+nothing. Container edges, cyclic collection, weak references and user
+finalizers are excluded (see issue #162); no opcode consumes ownership yet.
 
 The native device keeps a fixed pool of sixteen object slots, each holding a
 16-bit object header plus one signed 32-bit payload. The header's low byte is
-the slot's builtin type ID; its high byte is reserved flag bits, required
-zero (later runtime work, for example the ownership child #162, may claim
-them). The builtin type registry is pinned in `src/fpga_python/object_types.py`
+the slot's builtin type ID; its high byte is the 8-bit owner count claimed
+by issue #162 and born one at every allocation. The builtin type registry is
+pinned in `src/fpga_python/object_types.py`
 and mirrored by the device: `INTEGER` (0), `BOOL` (1), `NONE` (2), the object
 counterparts of the value domain from issue #155. Later epic #148 children
 append float, complex and arbitrary-precision integer types with the next
@@ -149,13 +171,14 @@ one step. An unregistered type, or a payload that violates its type's domain
 payload reserved zero, INTEGER admits any int32), reports BAD_TYPE and
 commits nothing; a full pool reports HEAP_EXHAUSTED, also changing no state.
 
-Every READ, WRITE, RELEASE, and TYPE validates the handle before any payload
-access: the slot must be allocated and the handle's generation must equal
+Every READ, WRITE, RELEASE, TYPE, and RETAIN validates the handle before any
+payload or ownership access: the slot must be allocated and the handle's
+generation must equal
 the slot's current generation, and payload access additionally re-checks the
-stored header (registered type, zero flags) so a malformed header would be
-refused like a stale handle instead of ever being served. Releasing frees
-the slot and bumps its generation, so the handle goes stale: a repeat
-release, read, or write through it reports BAD_HANDLE, as does any handle
+stored header (registered type, nonzero owner count) so a malformed header would be
+refused like a stale handle instead of ever being served. Releasing the
+final owner frees the slot and bumps its generation, so the handle goes stale: a
+repeat release, read, or write through it reports BAD_HANDLE, as does any handle
 for a never-allocated slot. A reallocated slot is reached only through its
 new-generation handle. HEAP_TYPE `<I` replies with the live slot's type ID
 and slot index: two copies of one handle are aliases naming the same object
@@ -171,12 +194,12 @@ return BUSY without touching the pool. The RESET command frees every slot
 and bumps every generation, so no handle issued in the same power session
 survives it; hardware reset returns the pool to the power-on state
 (generation zero, headers cleared) instead, idempotent for any button press
-length. On the custom-operand (non-CP14) bitstream commands 06-0C stay
-unknown and return BAD_COMMAND. Reference counting, variable-size payloads,
-garbage collection, finalizers, user-defined classes, inheritance,
-descriptors, numeric protocols, and Python MemoryError objects do not exist
-in this service; allocating is bounded by the fixed pool and never blocks or
-partially mutates.
+length. On the custom-operand (non-CP14) bitstream commands 06-0D stay
+unknown and return BAD_COMMAND. Container edges, variable-size payloads,
+cycle collection, weak references, finalizers, user-defined classes,
+inheritance, descriptors, numeric protocols, and Python MemoryError objects
+do not exist in this service; allocating is bounded by the fixed pool and
+never blocks or partially mutates.
 
 ## Replies and events
 
@@ -201,6 +224,7 @@ have no additional data. A host can discard any event belonging to an old sequen
 | HEAP_EXHAUSTED | `0B` | HEAP_ALLOC with all sixteen slots already live |
 | BAD_HANDLE | `0C` | Heap handle is stale, double-released, never allocated, or malformed |
 | BAD_TYPE | `0D` | HEAP_ALLOC type is not in the builtin registry, or the payload violates the type's domain |
+| OWNER_OVERFLOW | `0E` | HEAP_RETAIN on a live object already owned by 255 owners; nothing is committed |
 
 If corruption prevents reliable recovery of the command and sequence header, the
 receiver discards the frame without a reply; the host times out. An error reply
@@ -270,4 +294,10 @@ the object headers, also verify each builtin type's domain, unknown types,
 the type/identity replies, and that a rejected allocation commits nothing;
 for boxed int32, also verify the box/unbox round trip with alias handles,
 fresh identity per box (no interning claim), the int32 boundaries, wrong-type
-unboxing, allocation failure, and unchanged immediate integer execution.
+unboxing, allocation failure, and unchanged immediate integer execution;
+for ownership (#162), also verify the duplicate-then-release example (the
+object frees only with its final owner), the 255-owner OWNER_OVERFLOW
+boundary with nothing committed, that stale or malformed retains and BUSY
+ownership commands change no state, that reset invalidates owners with the
+pool, and that ownership applies to BOOL/NONE objects through the same
+mechanism.

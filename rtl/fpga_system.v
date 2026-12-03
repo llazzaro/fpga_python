@@ -47,6 +47,7 @@ module fpga_system #(parameter integer FRAME_TIMEOUT_CYCLES = 10000000)(
         .heap_exhausted(1'b0),.heap_live_handle(1'b0),.heap_result(32'd0),
         .heap_type_ok(1'b0),.heap_stored_type_ok(1'b0),
         .heap_slot_type(8'd0),.heap_slot_index(4'd0),
+        .heap_slot_owners(8'd0),.heap_owner_overflow(1'b0),
         .instruction_count(instruction_count),.cycle_count(cycle_count),
         .out_valid(out_valid),.out_data(out_data),.out_ready(out_ready),.image_valid(image_valid));
     fpga_vm core(

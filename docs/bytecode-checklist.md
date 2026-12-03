@@ -503,6 +503,9 @@ slots beyond the existing two are not added (see issue #158).
   bounded domain; general object work remains open below).
 - [x] Box and unbox signed-int32 values in one heap object type (issue
   #161's bounded domain; big integers and dispatch remain open below).
+- [x] Implement ownership for boxed integer references (issue #162's
+  bounded domain; container edges, cycles, weak references and finalizers
+  remain open below).
 - [ ] Implement general object values and type identity, including `None`,
   booleans, arbitrary-precision integers, floats, complex values, Unicode,
   bytes/bytearray, tuples, lists, dictionaries, sets/frozensets, slices,
@@ -529,13 +532,13 @@ results untouched; heap commands during execution return BUSY. The RESET
 command frees every slot and bumps every generation so same-session handles
 cannot survive it, while hardware reset idempotently returns the pool to the
 power-on state; generations wrap after 65536 releases or RESET commands per
-slot, a documented finite bound. Reference counting, variable-size payloads,
-garbage collection, finalizers, and Python MemoryError objects are excluded
-(see issue #159; ownership and larger payloads are issues #162/#163).
+slot, a documented finite bound. Variable-size payloads, cyclic garbage
+collection, weak references, finalizers, and Python MemoryError objects are
+excluded (see issues #159/#162; larger payloads are issue #163).
 
 Every live heap slot carries a 16-bit object header: bits 7..0 are its
-builtin type ID and bits 15..8 are reserved zero flag bits (later children,
-for example the ownership work of #162, may claim them). The builtin type
+builtin type ID and bits 15..8 are its 8-bit owner count, claimed by the
+ownership work of #162 and born one at every allocation. The builtin type
 registry is pinned host-side (`src/fpga_python/object_types.py`) and mirrored
 by the device: INTEGER (0), BOOL (1), NONE (2) — the object counterparts of
 the #155 value domain under pinned CPython 3.14.4, with later epic #148
@@ -569,6 +572,27 @@ bounded HEAP_EXHAUSTED with nothing committed; immediate integer execution
 Big integers, arithmetic dispatch on boxes, and any opcode producing or
 consuming them remain excluded (see issue #161; arbitrary-precision payloads
 are issue #164).
+
+Boxed integer references carry ownership (issue #162): the object header's
+high byte is an 8-bit owner count and every heap object is born with exactly
+one owner, so a live slot's count is 1..255. HEAP_RETAIN (0D) `<I` adds one
+owner to the addressed live object and replies with the new count; a live
+object already owned by 255 owners reports the new OWNER_OVERFLOW transport
+status with nothing committed, so the bounded count never wraps. HEAP_RELEASE
+(09) is the single ownership drop path: it removes one owner, and only the
+final owner's release frees the slot and bumps its generation — the reply
+shape is unchanged, so a release that leaves other owners is acknowledged
+with zero status while the object stays reachable through READ/UNBOX/TYPE.
+The count never underflows: reaching zero frees the slot and stales the
+handle first, so further releases report BAD_HANDLE, never a negative
+count. Any alias copy of a handle retains and releases the same object,
+failed or BUSY ownership commands commit nothing, and RESET invalidates
+owners with the pool. Ownership applies to every registered type — the
+boxed INTEGER example is the pinned path and the shared header mechanism
+is the extension point for later types. Container edges, cyclic
+collection, weak references, user finalizers, and any opcode consuming
+ownership remain excluded (see issue #162; container edges are issues
+#184/#190 and later).
 
 The operand-stack value-tag domain distinguishes five tags: `INTEGER`
 (arguments, constants, loaded locals, arithmetic results), `FUNCTION`
